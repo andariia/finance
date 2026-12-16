@@ -73,27 +73,35 @@ function makeSupabaseApi() {
 }
 const api = window.FINANCE_API || makeSupabaseApi();
 
-const S = { tab: 'home', month: todayStr().slice(0, 7), accounts: [], cats: [], tx: [], sched: [], sav: [] };
+
+const S = { tab: 'ops', screen: null, month: todayStr().slice(0, 7), statsKind: 'expense', groupFilter: '', accSeg: 'acc',
+  accounts: [], cats: [], groups: [], tx: [], sched: [], sav: [] };
+const LAST_GROUP_KEY = 'money:lastGroup';
+const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
 async function load() {
-  const [accounts, cats, tx, sched, sav] = await Promise.all(['accounts', 'categories', 'transactions', 'scheduled', 'savings'].map(t => api.list(t)));
+  const [accounts, cats, groups, tx, sched, sav] = await Promise.all(['accounts', 'categories', 'groups', 'transactions', 'scheduled', 'savings'].map(t => api.list(t)));
   Object.assign(S, {
     accounts: accounts.map(a => ({ ...a, balance: +a.balance, credit_limit: +a.credit_limit })).sort((a, b) => a.sort - b.sort),
     cats: cats.map(c => ({ ...c, monthly_limit: c.monthly_limit == null ? null : +c.monthly_limit })).sort((a, b) => a.sort - b.sort),
+    groups: groups.sort((a, b) => a.sort - b.sort),
     tx: tx.map(t => ({ ...t, amount: +t.amount })),
     sched: sched.map(p => ({ ...p, amount: +p.amount })),
     sav: sav.map(s => ({ ...s, amount: +s.amount })),
   });
-  if (!S.accounts.length && !S.cats.length) await seed();
+  if (!S.accounts.length && !S.cats.length && !S.groups.length) await seed();
 }
 async function reload() { await load(); render(); }
 
 async function seed() {
   const ex = [['🛒', 'Продукти', '#5fd6a0'], ['🚌', 'Транспорт', '#6bb8ff'], ['☕', 'Кафе', '#ffc46b'], ['🏠', 'Дім', '#9a8cff'],
-    ['💊', 'Здоровʼя', '#ff7a8a'], ['🎬', 'Розваги', '#ff8fb8'], ['👕', 'Одяг', '#c58bff'], ['🔁', 'Підписки', '#7de0e0'], ['✨', 'Інше', '#8c8e9c']]
+    ['💊', 'Здоровʼя', '#ff7a8a'], ['🎬', 'Розваги', '#ff8fb8'], ['👕', 'Одяг', '#c58bff'], ['🎁', 'Подарунки', '#e6b94f'], ['🔁', 'Підписки', '#7de0e0'], ['✨', 'Інше', '#8c8e9c']]
     .map(([emoji, name, color], sort) => ({ emoji, name, color, kind: 'expense', sort }));
-  const inc = [['💼', 'Зарплата', '#5fd6a0'], ['🎁', 'Інше', '#ffc46b']].map(([emoji, name, color], sort) => ({ emoji, name, color, kind: 'income', sort: 100 + sort }));
+  const inc = [['💼', 'Зарплатня', '#5fd6a0'], ['💙', 'Денис', '#6bb8ff'], ['👨‍👩‍👧', 'Батьки', '#ffc46b'], ['✨', 'Інше', '#8c8e9c']]
+    .map(([emoji, name, color], i) => ({ emoji, name, color, kind: 'income', sort: 100 + i }));
   await api.insert('categories', [...ex, ...inc]);
+  await api.insert('groups', ['Мої', 'Спільні', 'Денис'].map((name, sort) => ({ name, sort })));
   await api.insert('accounts', [{ name: 'Картка', kind: 'debit', balance: 0, sort: 0 }, { name: 'Готівка', kind: 'cash', balance: 0, sort: 1 }]);
   await load();
 }
@@ -101,6 +109,7 @@ async function seed() {
 /* ───────── derived ───────── */
 const catById = id => S.cats.find(c => c.id === id);
 const accById = id => S.accounts.find(a => a.id === id);
+const grpById = id => S.groups.find(g => g.id === id);
 const monthTx = ym => S.tx.filter(t => ymOf(t.date) === ym);
 const sumKind = (list, kind) => r2(list.filter(t => t.kind === kind).reduce((s, t) => s + t.amount, 0));
 function nextDue(p) {
@@ -109,94 +118,125 @@ function nextDue(p) {
   return p.last_paid && ymOf(p.last_paid) >= ym ? at(shiftMonth(ym, 1)) : at(ym);
 }
 const dueText = d => { const n = daysBetween(todayStr(), d); return n < 0 ? ['прострочено', 'bad'] : n === 0 ? ['сьогодні', 'warn'] : n <= 3 ? [`через ${n} дн.`, 'warn'] : [`через ${n} дн.`, '']; };
+/* Розбивка за категоріями для місяця: kind = expense|income, group — необовʼязковий фільтр (лише для витрат) */
+function breakdown(ym, kind, group) {
+  const list = monthTx(ym).filter(t => t.kind === kind && (!group || t.group_id === group));
+  const m = {};
+  list.forEach(t => { const k = t.category_id || '_'; (m[k] = m[k] || { value: 0, n: 0 }); m[k].value += t.amount; m[k].n++; });
+  return Object.entries(m).map(([id, v]) => { const c = catById(id); return { id, c, label: c ? c.name : 'Без категорії', emoji: c ? c.emoji : '•', color: c ? c.color : '#8c8e9c', value: r2(v.value), n: v.n }; })
+    .sort((a, b) => b.value - a.value);
+}
 
 /* ───────── charts ───────── */
-function donut(items) {
-  const total = items.reduce((s, i) => s + i.value, 0);
-  if (!total) return '<div class="empty" style="padding:20px">Немає витрат за цей місяць</div>';
-  const R = 52, C = 2 * Math.PI * R; let off = 0;
+function donut(items, { size = 200, r = 74, w = 26, center = [] } = {}) {
+  const total = items.reduce((s, i) => s + i.value, 0), mid = size / 2;
+  const ys = [-16, 9, 29], fs = [12, 23, 12], cl = ['#8c8e9c', '#f3f3f7', '#8c8e9c'];
+  const txt = center.map((t, i) => `<text x="${mid}" y="${mid + ys[i]}" text-anchor="middle" fill="${cl[i]}" font-size="${fs[i]}" font-weight="${i === 1 ? 700 : 500}">${esc(t)}</text>`).join('');
+  if (!total) return `<svg viewBox="0 0 ${size} ${size}"><circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="#1f2029" stroke-width="${w}"/>${txt}</svg>`;
+  const C = 2 * Math.PI * r; let off = 0;
   const segs = items.map(i => {
-    const len = i.value / total * C, gap = items.length > 1 ? 2 : 0;
-    const s = `<circle cx="70" cy="70" r="${R}" fill="none" stroke="${i.color}" stroke-width="16" stroke-dasharray="${Math.max(len - gap, 0.1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 70 70)"/>`;
+    const len = i.value / total * C, gap = items.length > 1 ? Math.min(3, len * .5) : 0;
+    const s = `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="${i.color}" stroke-width="${w}" stroke-dasharray="${Math.max(len - gap, .1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 ${mid} ${mid})"/>`;
     off += len; return s;
   }).join('');
-  const top = items.slice(0, 6);
-  return `<div class="donut-wrap"><svg class="donut" viewBox="0 0 140 140">${segs}
-    <text x="70" y="66" text-anchor="middle" fill="#8c8e9c" font-size="10">витрати</text>
-    <text x="70" y="84" text-anchor="middle" fill="#f3f3f7" font-size="15" font-weight="700">${fmt(total)}</text></svg>
-    <div class="legend">${top.map(i => `<div><i style="background:${i.color}"></i><span class="ell">${esc(i.label)}</span><span>${Math.round(i.value / total * 100)}%</span></div>`).join('')}</div></div>`;
+  return `<svg viewBox="0 0 ${size} ${size}">${segs}${txt}</svg>`;
 }
 function bars(ym) {
   const months = [-5, -4, -3, -2, -1, 0].map(n => shiftMonth(ym, n));
   const data = months.map(m => { const l = monthTx(m); return { m, inc: sumKind(l, 'income'), exp: sumKind(l, 'expense') }; });
   const max = Math.max(1, ...data.flatMap(d => [d.inc, d.exp]));
-  const W = 320, H = 130, bw = 14, step = W / 6;
+  const W = 320, H = 110, bw = 14, step = W / 6;
   return `<svg class="bars" viewBox="0 0 ${W} ${H + 16}">${data.map((d, i) => {
     const x = i * step + step / 2, hi = d.inc / max * H, he = d.exp / max * H;
     return `<rect x="${x - bw - 1}" y="${H - hi}" width="${bw}" height="${Math.max(hi, 1)}" rx="4" fill="#5fd6a0" opacity=".85"/>
       <rect x="${x + 1}" y="${H - he}" width="${bw}" height="${Math.max(he, 1)}" rx="4" fill="#9a8cff"/>
       <text class="bar-lbl" x="${x}" y="${H + 13}">${MON_S[+d.m.slice(5) - 1]}</text>`;
-  }).join('')}</svg>
-  <div class="row muted" style="font-size:12px;justify-content:center;gap:16px"><span><span class="green">●</span> доходи</span><span><span style="color:#9a8cff">●</span> витрати</span></div>`;
+  }).join('')}</svg>`;
 }
 
 /* ───────── views ───────── */
 const ICON = {
-  home: '<path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
-  list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
+  list: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  acc: '<path d="M4 7a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v1H6a2 2 0 0 0 0 4h14v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M16 13.5h2"/>',
+  plus: '<circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v9M7.5 12h9"/>',
+  minus: '<circle cx="12" cy="12" r="9.5"/><path d="M7.5 12h9"/>',
   cal: '<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
-  save: '<path d="M4 8h16v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M4 8l2-4h12l2 4M15 14h2"/>',
-  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
 };
-const TABS = [['home', 'Огляд', ICON.home], ['ops', 'Операції', ICON.list], ['plan', 'Платежі', ICON.cal], ['sav', 'Збереження', ICON.save], ['more', 'Ще', ICON.more]];
+const TABS = [['ops', 'Операції', ICON.list], ['acc', 'Рахунки', ICON.acc], ['income', 'Дохід', ICON.plus], ['expense', 'Витрати', ICON.minus], ['plan', 'Платежі', ICON.cal]];
 
-const monthSwitch = () => `<div class="mon"><button data-a="mon" data-d="-1">‹</button><b>${monthTitle(S.month)}</b><button data-a="mon" data-d="1">›</button></div>`;
+const monthSwitch = () => `<div class="monsw"><button data-a="mon" data-d="-1">‹</button><b>${monthTitle(S.month)}</b><button data-a="mon" data-d="1">›</button></div>`;
 
-function viewHome() {
-  const list = monthTx(S.month), exp = sumKind(list, 'expense'), inc = sumKind(list, 'income');
-  const total = r2(S.accounts.reduce((s, a) => s + a.balance, 0));
-  const byCat = {};
-  list.filter(t => t.kind === 'expense').forEach(t => { byCat[t.category_id || '_'] = (byCat[t.category_id || '_'] || 0) + t.amount; });
-  const items = Object.entries(byCat).map(([id, value]) => { const c = catById(id); return { label: c ? c.name : 'Без категорії', value, color: c ? c.color : '#8c8e9c', id }; }).sort((a, b) => b.value - a.value);
-  const limits = S.cats.filter(c => c.kind === 'expense' && c.monthly_limit > 0).map(c => ({ c, spent: byCat[c.id] || 0 }));
-  const upcoming = S.sched.filter(p => p.active).map(p => ({ p, due: nextDue(p) })).sort((a, b) => a.due.localeCompare(b.due)).slice(0, 3);
-  return `${monthSwitch()}
-  <div class="hero"><small>Загальний баланс</small><div class="big">${money(total)}</div>
-    <div class="two"><div><small>Доходи</small><b>+${fmt(inc)} ₴</b></div><div><small>Витрати</small><b>−${fmt(exp)} ₴</b></div></div></div>
-  <div class="accs">${S.accounts.map(a => {
-    const used = Math.max(0, -a.balance), pct = a.credit_limit ? Math.min(100, used / a.credit_limit * 100) : 0;
-    return `<button class="acc" data-a="editAcc" data-id="${a.id}"><small>${a.kind === 'credit' ? '💳' : a.kind === 'cash' ? '💵' : '🏦'} ${esc(a.name)}</small>
-      <b class="${a.balance < 0 ? 'red' : ''}">${money(a.balance)}</b>
-      ${a.kind === 'credit' || a.credit_limit > 0 ? `<small>ліміт ${fmt(a.credit_limit)} · доступно ${fmt(a.balance + a.credit_limit)}</small><div class="credit-bar"><i style="width:${pct}%"></i></div>` : ''}</button>`;
-  }).join('')}</div>
-  <div class="sec">Витрати за категоріями</div><div class="card">${donut(items)}</div>
-  ${limits.length ? `<div class="sec">Ліміти</div><div class="card">${limits.map(({ c, spent }) => {
-    const p = spent / c.monthly_limit, col = p > 1 ? 'var(--red)' : p > .8 ? 'var(--amber)' : 'var(--green)';
-    return `<div class="lim"><div class="top"><span>${c.emoji} ${esc(c.name)}</span><span class="${p > 1 ? 'red' : 'muted'}">${fmt(spent)} / ${fmt(c.monthly_limit)} ₴</span></div><div class="prog"><i style="width:${Math.min(100, p * 100)}%;background:${col}"></i></div></div>`;
-  }).join('')}</div>` : ''}
-  <div class="sec">Доходи й витрати · 6 міс.</div><div class="card">${bars(S.month)}</div>
-  ${upcoming.length ? `<div class="sec">Найближчі платежі <button data-a="tab" data-t="plan">усі</button></div><div class="card">${upcoming.map(({ p, due }) => planRow(p, due)).join('')}</div>` : ''}`;
+function viewOps() {
+  const list = monthTx(S.month), exp = sumKind(list, 'expense'), inc = sumKind(list, 'income'), net = r2(inc - exp);
+  const items = breakdown(S.month, 'expense');
+  const m = +S.month.slice(5) - 1;
+  const gtot = S.groups.map(g => ({ g, v: r2(list.filter(t => t.kind === 'expense' && t.group_id === g.id).reduce((s, t) => s + t.amount, 0)) }));
+  const none = r2(list.filter(t => t.kind === 'expense' && !t.group_id).reduce((s, t) => s + t.amount, 0));
+  const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || '').localeCompare(a.created_at || ''));
+  const days = []; sorted.forEach(t => { const g = days[days.length - 1]; g && g.d === t.date ? g.l.push(t) : days.push({ d: t.date, l: [t] }); });
+  return `<div class="top"><div class="topbar"><button class="link" data-a="menu">Меню</button>${monthSwitch()}<span class="sp"></span></div>
+    <button class="bigdonut" data-a="stats" data-k="expense" aria-label="Розбивка за категоріями">${donut(items, { size: 220, r: 82, w: 30, center: [MONTHS[m], '−' + fmt(exp) + ' ₴', 'витрати'] })}</button>
+    ${S.groups.length ? `<div class="gchips">${gtot.map(({ g, v }) => `<button data-a="stats" data-k="expense" data-g="${g.id}"><small>${esc(g.name)}</small><b>${fmt(v)} ₴</b></button>`).join('')}${none ? `<button data-a="stats" data-k="expense"><small>Без групи</small><b>${fmt(none)} ₴</b></button>` : ''}</div>` : ''}</div>
+  <div class="panel"><div class="phead"><b class="${net < 0 ? 'red' : net > 0 ? 'green' : ''}">${net > 0 ? '+' : net < 0 ? '−' : ''}${fmt(Math.abs(net))} ₴</b><span>${MON_G[m]}</span></div>
+  ${days.length ? days.map(g => `<div class="day"><span>${dayLabel(g.d)}</span><span>${weekday(g.d)}</span></div>${g.l.map(txRow).join('')}`).join('')
+    : '<div class="empty">Операцій за цей місяць немає.<br>Натисни «Витрати» або «Дохід» внизу</div>'}</div>`;
 }
+const weekday = d => ['неділя', 'понеділок', 'вівторок', 'середа', 'четвер', 'пʼятниця', 'субота'][new Date(d + 'T00:00:00').getDay()];
 
 function txRow(t) {
-  const c = catById(t.category_id), a = accById(t.account_id), to = accById(t.to_account_id);
+  const c = catById(t.category_id), a = accById(t.account_id), to = accById(t.to_account_id), g = grpById(t.group_id);
   const sign = t.kind === 'income' ? '+' : t.kind === 'expense' ? '−' : '';
-  const color = t.kind === 'income' ? 'green' : '';
   const emoji = t.kind === 'transfer' ? '🔄' : c ? c.emoji : '•';
-  const bg = t.kind === 'transfer' ? '#2b2c38' : (c ? c.color : '#8c8e9c') + '2a';
+  const col = t.kind === 'transfer' ? '#8c8e9c' : c ? c.color : '#8c8e9c';
   const title = t.kind === 'transfer' ? 'Переказ' : c ? c.name : 'Без категорії';
-  const sub = [t.note, t.kind === 'transfer' ? `${a?.name ?? '?'} → ${to?.name ?? '?'}` : a?.name].filter(Boolean).join(' · ');
-  return `<button class="item" data-a="editTx" data-id="${t.id}"><div class="ico" style="background:${bg}">${emoji}</div>
-    <div class="grow"><div class="ell">${esc(title)}</div><div class="muted ell" style="font-size:13px">${esc(sub)}</div></div>
-    <b class="${color}">${sign}${fmt(t.amount)} ₴</b></button>`;
+  const sub = [g?.name, t.note, t.kind === 'transfer' ? `${a?.name ?? '?'} → ${to?.name ?? '?'}` : a?.name].filter(Boolean).join(' · ');
+  return `<button class="trow" data-a="editTx" data-id="${t.id}">
+    <div class="tamt ${t.kind === 'income' ? 'green' : t.kind === 'expense' ? 'red' : ''}">${sign}${fmt(t.amount)} ₴</div>
+    <div class="tdot"><span style="background:${col}33;box-shadow:0 0 0 2px ${col}">${emoji}</span></div>
+    <div class="ttxt"><div class="ell">${esc(title)}</div><div class="muted ell">${esc(sub)}</div></div></button>`;
 }
-function viewOps() {
-  const list = monthTx(S.month).sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || '').localeCompare(a.created_at || ''));
-  const groups = []; list.forEach(t => { const g = groups[groups.length - 1]; g && g.d === t.date ? g.l.push(t) : groups.push({ d: t.date, l: [t] }); });
-  return `${monthSwitch()}${groups.length ? groups.map(g => {
-    const net = r2(g.l.reduce((s, t) => s + (t.kind === 'income' ? t.amount : t.kind === 'expense' ? -t.amount : 0), 0));
-    return `<div class="day"><span>${dayLabel(g.d)}</span><span>${net ? (net > 0 ? '+' : '−') + fmt(Math.abs(net)) + ' ₴' : ''}</span></div><div class="card" style="padding:4px 16px">${g.l.map(txRow).join('')}</div>`;
-  }).join('') : '<div class="empty">Операцій за цей місяць немає.<br>Натисни + щоб додати</div>'}`;
+
+function viewStats() {
+  const kind = S.statsKind, list = monthTx(S.month), exp = sumKind(list, 'expense'), inc = sumKind(list, 'income');
+  const grp = kind === 'expense' ? S.groupFilter : '';
+  const items = breakdown(S.month, kind, grp), total = r2(items.reduce((s, i) => s + i.value, 0));
+  const m = +S.month.slice(5) - 1;
+  return `<div class="top"><div class="topbar"><button class="back" data-a="back">‹</button><b class="ttl">Розподіл категорій</b><span class="sp"></span></div>
+    ${monthSwitch()}
+    <div class="seg2"><button class="${kind === 'income' ? 'on' : ''}" data-a="statsKind" data-k="income"><small>ДОХІД</small><b class="green">${fmt(inc)} ₴</b></button>
+      <button class="${kind === 'expense' ? 'on' : ''}" data-a="statsKind" data-k="expense"><small>ВИТРАТИ</small><b class="red">${fmt(exp)} ₴</b></button></div>
+    ${kind === 'expense' && S.groups.length ? `<div class="fchips"><button class="${!grp ? 'on' : ''}" data-a="grpFilter" data-g="">Усі</button>${S.groups.map(g => `<button class="${grp === g.id ? 'on' : ''}" data-a="grpFilter" data-g="${g.id}">${esc(g.name)}</button>`).join('')}</div>` : ''}
+    <div class="bigdonut static">${donut(items, { size: 220, r: 82, w: 30, center: [MONTHS[m], fmt(total) + ' ₴', kind === 'expense' ? 'витрати' : 'доходи'] })}</div></div>
+  <div class="panel">${items.length ? items.map(i => {
+    const lim = kind === 'expense' && !grp && i.c?.monthly_limit > 0 ? i.c.monthly_limit : 0, p = lim ? i.value / lim : 0;
+    return `<button class="srow" data-a="catTx" data-id="${i.id}"><div class="ico" style="background:${i.color}">${i.emoji}</div>
+      <div class="grow"><div class="ell">${esc(i.label)} <sup class="green">${i.n}</sup></div>${lim ? `<div class="prog thin"><i style="width:${Math.min(100, p * 100)}%;background:${p > 1 ? 'var(--red)' : p > .8 ? 'var(--amber)' : 'var(--green)'}"></i></div>` : ''}</div>
+      <div class="right"><b>${fmt(i.value)} ₴</b>${lim ? `<div class="muted" style="font-size:12px">з ${fmt(lim)} ₴</div>` : `<div class="muted" style="font-size:12px">${Math.round(i.value / total * 100)}%</div>`}</div></button>`;
+  }).join('') : '<div class="empty">Немає даних за цей місяць</div>'}
+  <div class="sec" style="margin-top:22px">6 місяців</div><div class="card">${bars(S.month)}
+    <div class="row muted" style="font-size:12px;justify-content:center;gap:16px"><span><span class="green">●</span> доходи</span><span><span style="color:#9a8cff">●</span> витрати</span></div></div></div>`;
+}
+
+function viewAcc() {
+  const total = r2(S.accounts.reduce((s, a) => s + a.balance, 0));
+  const seg = `<div class="seg" style="margin-bottom:14px"><button class="${S.accSeg === 'acc' ? 'on' : ''}" data-a="accSeg" data-k="acc">Рахунки</button><button class="${S.accSeg === 'sav' ? 'on' : ''}" data-a="accSeg" data-k="sav">Збереження</button></div>`;
+  if (S.accSeg === 'sav') {
+    const totals = {}; S.sav.forEach(s => totals[s.currency] = (totals[s.currency] || 0) + s.amount);
+    const groups = {}; S.sav.forEach(s => (groups[s.grp] = groups[s.grp] || []).push(s));
+    return `<h1>Рахунки</h1>${seg}<div class="chips">${['UAH', 'USD', 'EUR', 'USDT'].map(c => `<div class="chip"><small>${c}</small><b>${cur(totals[c] || 0, c)}</b></div>`).join('')}</div>
+    <button class="btn primary" data-a="addSav" style="width:100%;margin-bottom:6px">+ Додати позицію</button>
+    ${Object.keys(groups).length ? Object.entries(groups).map(([g, l]) => `<div class="sec">${esc(g)}</div><div class="card" style="padding:4px 16px">${l.map(s => `<button class="item" data-a="editSav" data-id="${s.id}">
+      <div class="grow"><div class="ell">${esc(s.name)}</div><div class="muted" style="font-size:12px">оновлено ${dayLabel(s.updated_at.slice(0, 10)).toLowerCase()}</div></div><b>${cur(s.amount, s.currency)}</b></button>`).join('')}</div>`).join('')
+      : '<div class="empty">Додай накопичення: депозит, готівка, крипта…</div>'}`;
+  }
+  return `<h1>Рахунки</h1>${seg}<div class="hero"><small>Загальний баланс</small><div class="big">${money(total)}</div></div>
+  ${S.accounts.map(a => {
+    const used = Math.max(0, -a.balance), pct = a.credit_limit ? Math.min(100, used / a.credit_limit * 100) : 0;
+    return `<button class="card" data-a="editAcc" data-id="${a.id}" style="width:100%;text-align:left"><div class="row"><div class="grow"><small class="muted">${a.kind === 'credit' ? '💳 Кредитна картка' : a.kind === 'cash' ? '💵 Готівка' : '🏦 Рахунок'}</small><div style="font-size:18px">${esc(a.name)}</div></div>
+      <b style="font-size:22px" class="${a.balance < 0 ? 'red' : ''}">${money(a.balance)}</b></div>
+      ${a.kind === 'credit' || a.credit_limit > 0 ? `<div class="credit-bar"><i style="width:${pct}%"></i></div><div class="row muted" style="font-size:13px;margin-top:6px;justify-content:space-between"><span>ліміт ${fmt(a.credit_limit)} ₴</span><span>доступно ${fmt(a.balance + a.credit_limit)} ₴</span></div>` : ''}</button>`;
+  }).join('')}
+  <button class="btn" data-a="addAcc" style="width:100%">+ Додати рахунок</button>`;
 }
 
 function planRow(p, due) {
@@ -214,32 +254,17 @@ function viewPlan() {
   ${off.length ? `<div class="sec">Вимкнені</div><div class="card" style="padding:4px 16px">${off.map(p => `<button class="item" data-a="editPlan" data-id="${p.id}"><div class="grow muted">${esc(p.name)}</div><span class="muted">${fmt(p.amount)} ₴</span></button>`).join('')}</div>` : ''}`;
 }
 
-function viewSav() {
-  const totals = {}; S.sav.forEach(s => totals[s.currency] = (totals[s.currency] || 0) + s.amount);
-  const groups = {}; S.sav.forEach(s => (groups[s.grp] = groups[s.grp] || []).push(s));
-  return `<h1>Збереження</h1>
-  <div class="chips">${['UAH', 'USD', 'EUR', 'USDT'].map(c => `<div class="chip"><small>${c}</small><b>${cur(totals[c] || 0, c)}</b></div>`).join('')}</div>
-  <button class="btn primary" data-a="addSav" style="width:100%;margin-bottom:6px">+ Додати позицію</button>
-  ${Object.keys(groups).length ? Object.entries(groups).map(([g, l]) => `<div class="sec">${esc(g)}</div><div class="card" style="padding:4px 16px">${l.map(s => `<button class="item" data-a="editSav" data-id="${s.id}">
-      <div class="grow"><div class="ell">${esc(s.name)}</div><div class="muted" style="font-size:12px">оновлено ${dayLabel(s.updated_at.slice(0, 10)).toLowerCase()}</div></div><b>${cur(s.amount, s.currency)}</b></button>`).join('')}</div>`).join('')
-    : '<div class="empty">Додай накопичення: депозит, готівка, крипта…</div>'}`;
-}
-
-function viewMore() {
-  return `<h1>Ще</h1>
-  <div class="sec">Рахунки <button data-a="addAcc">+ додати</button></div><div class="card" style="padding:4px 16px">${S.accounts.map(a => `<button class="item" data-a="editAcc" data-id="${a.id}"><div class="grow">${esc(a.name)}${a.credit_limit ? `<div class="muted" style="font-size:12px">ліміт ${fmt(a.credit_limit)} ₴</div>` : ''}</div><b>${money(a.balance)}</b></button>`).join('') || '<div class="empty">Немає рахунків</div>'}</div>
-  <div class="sec">Категорії <button data-a="addCat">+ додати</button></div><div class="card" style="padding:4px 16px">${S.cats.map(c => `<button class="item" data-a="editCat" data-id="${c.id}"><div class="ico" style="background:${c.color}2a">${c.emoji}</div><div class="grow">${esc(c.name)} <span class="pill">${c.kind === 'income' ? 'дохід' : 'витрата'}</span></div>${c.monthly_limit ? `<span class="muted">ліміт ${fmt(c.monthly_limit)} ₴</span>` : ''}</button>`).join('')}</div>
-  <div class="sec">Дані</div><div class="card" style="padding:4px 16px">
-    <button class="item" data-a="exportJson"><div class="grow">Резервна копія (JSON)</div><span class="muted">⬇︎</span></button>
-    <button class="item" data-a="exportCsv"><div class="grow">Операції (CSV для Excel)</div><span class="muted">⬇︎</span></button>
-    <button class="item" data-a="logout"><div class="grow red">Вийти</div></button></div>`;
-}
-
 function render() {
-  const view = { home: viewHome, ops: viewOps, plan: viewPlan, sav: viewSav, more: viewMore }[S.tab]();
   const y = window.scrollY;
-  $('#app').innerHTML = view + `<button class="fab" data-a="addTx" aria-label="Додати">+</button>
-    <div class="tabbar"><nav>${TABS.map(([k, l, ic]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-a="tab" data-t="${k}"><svg viewBox="0 0 24 24">${ic}</svg>${l}</button>`).join('')}</nav></div>`;
+  let view;
+  if (S.screen === 'stats') view = viewStats();
+  else view = { ops: viewOps, acc: viewAcc, plan: viewPlan }[S.tab]();
+  const bar = S.screen ? '' : `<div class="tabbar"><nav>${TABS.map(([k, l, ic]) => {
+    const act = k === 'income' || k === 'expense';
+    return `<button class="tab ${act ? 'act ' + k : ''} ${!act && S.tab === k ? 'on' : ''}" data-a="${act ? 'addTx' : 'tab'}" data-t="${k}" data-k="${k}"><svg viewBox="0 0 24 24">${ic}</svg>${l}</button>`;
+  }).join('')}</nav></div>`;
+  $('#app').innerHTML = view + bar;
+  $('#app').classList.toggle('flush', S.tab === 'ops' || S.screen === 'stats');
   window.scrollTo(0, y);
 }
 
@@ -264,7 +289,7 @@ function fieldHtml(f, v) {
     (f.list ? `<datalist id="dl_${f.k}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : '');
   return `<label class="fld"><span>${f.label}</span>${ctl}${f.hint ? `<small>${f.hint}</small>` : ''}</label>`;
 }
-function formSheet({ title, fields, values = {}, onSave, onDelete }) {
+function formSheet({ title, fields, values = {}, onSave, onDelete, after }) {
   openSheet(`<h3>${title}</h3><form id="f" autocomplete="off">${fields.map(f => fieldHtml(f, values[f.k])).join('')}
     <div class="btns">${onDelete ? '<button type="button" class="btn danger" id="del">Видалити</button>' : ''}<button class="btn primary">Зберегти</button></div></form>`);
   $('#f').onsubmit = async e => {
@@ -278,16 +303,17 @@ function formSheet({ title, fields, values = {}, onSave, onDelete }) {
       if (f.req && (v === null || v === '')) return toast(`Заповни: ${f.label}`);
       out[f.k] = v;
     }
-    try { await onSave(out); closeSheet(); await reload(); } catch (err) { toast('Помилка: ' + (err.message || err)); }
+    try { await onSave(out); closeSheet(); await reload(); if (after) after(); } catch (err) { toast('Помилка: ' + (err.message || err)); }
   };
   if (onDelete) $('#del').onclick = async () => {
     if (!confirm('Видалити? Цю дію не можна скасувати.')) return;
-    try { await onDelete(); closeSheet(); await reload(); } catch (err) { toast('Помилка: ' + (err.message || err)); }
+    try { await onDelete(); closeSheet(); await reload(); if (after) after(); } catch (err) { toast('Помилка: ' + (err.message || err)); }
   };
 }
 
-const accOpts = (none) => [...(none ? [{ v: '', l: '—' }] : []), ...S.accounts.map(a => ({ v: a.id, l: a.name }))];
-const catOpts = (kind) => [{ v: '', l: 'Без категорії' }, ...S.cats.filter(c => !kind || c.kind === kind).map(c => ({ v: c.id, l: `${c.emoji} ${c.name}` }))];
+const accOpts = none => [...(none ? [{ v: '', l: '—' }] : []), ...S.accounts.map(a => ({ v: a.id, l: a.name }))];
+const catOpts = kind => [{ v: '', l: 'Без категорії' }, ...S.cats.filter(c => !kind || c.kind === kind).map(c => ({ v: c.id, l: `${c.emoji} ${c.name}` }))];
+const grpOpts = () => [{ v: '', l: 'Без групи' }, ...S.groups.map(g => ({ v: g.id, l: g.name }))];
 
 const editAccount = id => { const a = id && accById(id); formSheet({
   title: a ? 'Рахунок' : 'Новий рахунок', values: a || { kind: 'debit', balance: 0, credit_limit: 0 },
@@ -300,15 +326,21 @@ const editAccount = id => { const a = id && accById(id); formSheet({
 const editCat = id => { const c = id && catById(id); formSheet({
   title: c ? 'Категорія' : 'Нова категорія', values: c || { kind: 'expense', emoji: '✨', color: '#9a8cff' },
   fields: [{ k: 'emoji', label: 'Емодзі', req: 1 }, { k: 'name', label: 'Назва', req: 1 }, { k: 'kind', label: 'Тип', type: 'select', options: [{ v: 'expense', l: 'Витрата' }, { v: 'income', l: 'Дохід' }] },
-    { k: 'color', label: 'Колір', type: 'color' }, { k: 'monthly_limit', label: 'Ліміт на місяць, ₴ (необовʼязково)', type: 'number', hint: 'Якщо задати, на огляді зʼявиться шкала витрат.' }],
+    { k: 'color', label: 'Колір', type: 'color' }, { k: 'monthly_limit', label: 'Ліміт на місяць, ₴ (необовʼязково)', type: 'number', hint: 'Якщо задати, у розбивці зʼявиться шкала витрат.' }],
   onSave: v => c ? api.update('categories', c.id, v) : api.insert('categories', [{ ...v, sort: S.cats.length }]),
-  onDelete: c ? () => api.remove('categories', c.id) : null }); };
+  onDelete: c ? () => api.remove('categories', c.id) : null, after: menuCats }); };
+
+const editGroup = id => { const g = id && grpById(id); formSheet({
+  title: g ? 'Група' : 'Нова група', values: g || {},
+  fields: [{ k: 'name', label: 'Назва', req: 1, ph: 'Мої, Спільні, Денис…' }],
+  onSave: v => g ? api.update('groups', g.id, v) : api.insert('groups', [{ ...v, sort: S.groups.length }]),
+  onDelete: g ? () => api.remove('groups', g.id) : null, after: menuGroups }); };
 
 const editPlan = id => { const p = id && S.sched.find(x => x.id === id); formSheet({
   title: p ? 'Платіж' : 'Новий платіж', values: p || { day: 1, active: true, account_id: S.accounts[0]?.id },
   fields: [{ k: 'name', label: 'Назва', req: 1, ph: 'Оренда, інтернет, підписка…' }, { k: 'amount', label: 'Сума, ₴', type: 'number', req: 1 },
     { k: 'day', label: 'День місяця (1–31)', type: 'number', req: 1 }, { k: 'account_id', label: 'З рахунку', type: 'select', options: accOpts(true) },
-    { k: 'category_id', label: 'Категорія', type: 'select', options: catOpts('expense') }, { k: 'active', label: 'Активний', type: 'check' }],
+    { k: 'category_id', label: 'Категорія', type: 'select', options: catOpts('expense') }, { k: 'group_id', label: 'Група', type: 'select', options: grpOpts() }, { k: 'active', label: 'Активний', type: 'check' }],
   onSave: v => { v.day = Math.min(31, Math.max(1, Math.round(v.day))); return p ? api.update('scheduled', p.id, v) : api.insert('scheduled', [v]); },
   onDelete: p ? () => api.remove('scheduled', p.id) : null }); };
 
@@ -320,29 +352,57 @@ const editSav = id => { const s = id && S.sav.find(x => x.id === id); formSheet(
   onSave: v => s ? api.update('savings', s.id, v) : api.insert('savings', [v]),
   onDelete: s ? () => api.remove('savings', s.id) : null }); };
 
+/* меню */
+function menu() {
+  openSheet(`<h3>Меню</h3><div class="mlist">
+    <button class="item" data-a="menuCats"><div class="grow">Категорії</div><span class="muted">›</span></button>
+    <button class="item" data-a="menuGroups"><div class="grow">Групи витрат</div><span class="muted">›</span></button>
+    <button class="item" data-a="exportJson"><div class="grow">Резервна копія (JSON)</div><span class="muted">⬇︎</span></button>
+    <button class="item" data-a="exportCsv"><div class="grow">Операції (CSV для Excel)</div><span class="muted">⬇︎</span></button>
+    <button class="item" data-a="logout"><div class="grow red">Вийти</div></button></div>`);
+}
+function menuCats() {
+  const row = c => `<button class="item" data-a="editCat" data-id="${c.id}"><div class="ico" style="background:${c.color}2a">${c.emoji}</div><div class="grow">${esc(c.name)}</div>${c.monthly_limit ? `<span class="muted">ліміт ${fmt(c.monthly_limit)} ₴</span>` : ''}</button>`;
+  openSheet(`<h3>Категорії</h3><div class="sec" style="margin-top:0">Витрати</div>${S.cats.filter(c => c.kind === 'expense').map(row).join('')}
+    <div class="sec">Доходи</div>${S.cats.filter(c => c.kind === 'income').map(row).join('')}
+    <div class="btns" style="margin-top:14px"><button class="btn primary" data-a="addCat">+ Нова категорія</button></div>`);
+}
+function menuGroups() {
+  openSheet(`<h3>Групи витрат</h3><p class="muted" style="margin-top:-6px;font-size:14px">Окремий розріз витрат: «Мої», «Спільні», «Денис»… Не залежить від категорій.</p>
+    ${S.groups.map(g => `<button class="item" data-a="editGroup" data-id="${g.id}"><div class="grow">${esc(g.name)}</div><span class="muted">›</span></button>`).join('')}
+    <div class="btns" style="margin-top:14px"><button class="btn primary" data-a="addGroup">+ Нова група</button></div>`);
+}
+function catTxSheet(id) {
+  const kind = S.statsKind, grp = kind === 'expense' ? S.groupFilter : '';
+  const c = catById(id === '_' ? null : id);
+  const list = monthTx(S.month).filter(t => t.kind === kind && (t.category_id || '_') === id && (!grp || t.group_id === grp)).sort((a, b) => b.date.localeCompare(a.date));
+  openSheet(`<h3>${c ? c.emoji + ' ' + esc(c.name) : 'Без категорії'} · ${MON_S[+S.month.slice(5) - 1].toLowerCase()}</h3>${list.map(t => `<div class="muted" style="font-size:12px;margin-top:8px">${dayLabel(t.date)}</div>${txRow(t)}`).join('')}`);
+}
+
 /* ───────── add / edit transaction with calculator ───────── */
 let T = null;
-function openTx(tx) {
-  const first = a => a[0]?.id || '';
-  T = tx ? { id: tx.id, kind: tx.kind, expr: String(tx.amount), cat: tx.category_id || '', acc: tx.account_id || '', to: tx.to_account_id || '', date: tx.date, note: tx.note || '' }
-    : { kind: 'expense', expr: '', cat: '', acc: first(S.accounts), to: S.accounts[1]?.id || '', date: todayStr(), note: '' };
-  if (!T.cat && T.kind !== 'transfer') T.cat = S.cats.find(c => c.kind === T.kind)?.id || '';
+function openTx(tx, kind = 'expense') {
+  T = tx ? { id: tx.id, kind: tx.kind, expr: String(tx.amount).replace('.', ','), cat: tx.category_id || '', grp: tx.group_id || '', acc: tx.account_id || '', to: tx.to_account_id || '', date: tx.date, note: tx.note || '' }
+    : { kind, expr: '', cat: '', grp: lsGet(LAST_GROUP_KEY), acc: S.accounts[0]?.id || '', to: S.accounts[1]?.id || '', date: todayStr(), note: '' };
+  if (T.grp && !grpById(T.grp)) T.grp = '';
   openSheet(''); drawTx(); document.addEventListener('keydown', keyHandler);
 }
 function drawTx() {
-  const val = calc(T.expr.replace(/[+\-×÷*/]+$/, '')), isExpr = /[+\-×÷*/]/.test(T.expr.replace(/^-/, ''));
+  const val = calc(T.expr.replace(/[+\-×÷*/−]+$/, '')), isExpr = /[+\-×÷*/−]/.test(T.expr.replace(/^-/, ''));
   const cats = S.cats.filter(c => c.kind === T.kind);
   const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', ',', '0', '⌫', '+'];
+  const sel = (id, arr, cur) => `<select id="${id}">${arr.map(a => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>`;
   setSheet(`<div class="seg">${[['expense', 'Витрата'], ['income', 'Дохід'], ['transfer', 'Переказ']].map(([k, l]) => `<button class="${T.kind === k ? 'on' : ''}" data-a="txKind" data-k="${k}">${l}</button>`).join('')}</div>
-    <div class="amt"><div class="expr">${isExpr ? esc(T.expr) : ''}</div><div class="val ${T.kind === 'income' ? 'green' : ''}">${val == null ? '0' : fmt(val)} ₴</div></div>
+    <div class="amt"><div class="expr">${isExpr ? esc(T.expr) : ''}</div><div class="val ${T.kind === 'income' ? 'green' : T.kind === 'expense' ? 'red' : ''}">${T.kind === 'expense' ? '−' : T.kind === 'income' ? '+' : ''}${val == null ? '0' : fmt(val)} ₴</div></div>
+    ${T.kind === 'expense' && S.groups.length ? `<div class="fchips tight">${S.groups.map(g => `<button class="${T.grp === g.id ? 'on' : ''}" data-a="txGrp" data-id="${g.id}">${esc(g.name)}</button>`).join('')}</div>` : ''}
     ${T.kind !== 'transfer' ? `<div class="cats">${cats.map(c => `<button class="cat ${T.cat === c.id ? 'on' : ''}" data-a="txCat" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join('')}</div>` : ''}
-    <div class="two-col"><label class="fld" style="margin:0"><span>${T.kind === 'transfer' ? 'З рахунку' : 'Рахунок'}</span><select id="tAcc">${S.accounts.map(a => `<option value="${a.id}" ${a.id === T.acc ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>
-      ${T.kind === 'transfer' ? `<label class="fld" style="margin:0"><span>На рахунок</span><select id="tTo">${S.accounts.map(a => `<option value="${a.id}" ${a.id === T.to ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label>`
+    <div class="two-col"><label class="fld" style="margin:0"><span>${T.kind === 'transfer' ? 'З рахунку' : 'Рахунок'}</span>${sel('tAcc', S.accounts, T.acc)}</label>
+      ${T.kind === 'transfer' ? `<label class="fld" style="margin:0"><span>На рахунок</span>${sel('tTo', S.accounts, T.to)}</label>`
         : `<label class="fld" style="margin:0"><span>Дата</span><input type="date" id="tDate" value="${T.date}"></label>`}</div>
     ${T.kind === 'transfer' ? `<label class="fld"><span>Дата</span><input type="date" id="tDate" value="${T.date}"></label>` : ''}
-    <label class="fld" style="margin-bottom:0"><span>Нотатка</span><input type="text" id="tNote" value="${esc(T.note)}" placeholder="необовʼязково" autocomplete="off"></label>
+    <label class="fld" style="margin-bottom:0"><span>Опис</span><input type="text" id="tNote" value="${esc(T.note)}" placeholder="необовʼязково" autocomplete="off"></label>
     <div class="keys">${keys.map(k => `<button class="${/[÷×−+]/.test(k) ? 'op' : ''}" data-a="key" data-k="${k}">${k}</button>`).join('')}</div>
-    <div class="btns">${T.id ? '<button class="btn danger" data-a="txDel">Видалити</button>' : ''}<button class="btn primary" data-a="txSave">${T.id ? 'Зберегти' : 'Додати'}</button></div>`);
+    <div class="btns">${T.id ? '<button class="btn danger" data-a="txDel">Видалити</button>' : ''}<button class="btn primary big ${T.kind}" data-a="txSave">${T.id ? 'Зберегти' : T.kind === 'expense' ? 'Витрата' : T.kind === 'income' ? 'Дохід' : 'Переказ'}</button></div>`);
   $('#tAcc').onchange = e => T.acc = e.target.value;
   if ($('#tTo')) $('#tTo').onchange = e => T.to = e.target.value;
   $('#tDate').onchange = e => T.date = e.target.value;
@@ -365,13 +425,19 @@ function keyHandler(e) {
   else if (e.key === 'Escape') closeSheet();
 }
 async function saveTx() {
-  const amount = calc(T.expr.replace(/[+\-×÷*/]+$/, ''));
+  const amount = calc(T.expr.replace(/[+\-×÷*/−]+$/, ''));
   if (!amount || amount <= 0) return toast('Введи суму');
   if (!T.acc) return toast('Обери рахунок');
   if (T.kind === 'transfer' && (!T.to || T.to === T.acc)) return toast('Обери різні рахунки');
-  const row = { kind: T.kind, amount, account_id: T.acc, to_account_id: T.kind === 'transfer' ? T.to : null, category_id: T.kind === 'transfer' ? null : (T.cat || null), note: T.note.trim() || null, date: T.date || todayStr() };
-  try { T.id ? await api.update('transactions', T.id, row) : await api.insert('transactions', [row]); closeSheet(); T = null; await reload(); toast('Збережено'); }
-  catch (err) { toast('Помилка: ' + (err.message || err)); }
+  const row = { kind: T.kind, amount, account_id: T.acc, to_account_id: T.kind === 'transfer' ? T.to : null,
+    category_id: T.kind === 'transfer' ? null : (T.cat || null), group_id: T.kind === 'expense' ? (T.grp || null) : null,
+    note: T.note.trim() || null, date: T.date || todayStr() };
+  try {
+    T.id ? await api.update('transactions', T.id, row) : await api.insert('transactions', [row]);
+    if (T.kind === 'expense') lsSet(LAST_GROUP_KEY, T.grp || '');
+    if (ymOf(row.date) !== S.month) S.month = ymOf(row.date);
+    closeSheet(); T = null; await reload(); toast('Збережено');
+  } catch (err) { toast('Помилка: ' + (err.message || err)); }
 }
 
 /* ───────── export ───────── */
@@ -381,30 +447,36 @@ function download(name, text, type) {
 }
 function exportCsv() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['date', 'kind', 'amount', 'category', 'account', 'to_account', 'note'], ...[...S.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.kind, t.amount, catById(t.category_id)?.name, accById(t.account_id)?.name, accById(t.to_account_id)?.name, t.note])];
+  const rows = [['date', 'kind', 'amount', 'category', 'group', 'account', 'to_account', 'note'], ...[...S.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.kind, t.amount, catById(t.category_id)?.name, grpById(t.group_id)?.name, accById(t.account_id)?.name, accById(t.to_account_id)?.name, t.note])];
   download(`money-${todayStr()}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
 }
 
 /* ───────── actions ───────── */
 const A = {
-  tab: d => { S.tab = d.t; render(); window.scrollTo(0, 0); },
+  tab: d => { S.tab = d.t; S.screen = null; render(); window.scrollTo(0, 0); },
   mon: d => { S.month = shiftMonth(S.month, +d.d); render(); },
   close: () => { closeSheet(); T = null; },
-  addTx: () => openTx(), editTx: d => openTx(S.tx.find(t => t.id === d.id)),
-  txKind: d => { T.kind = d.k; T.cat = d.k === 'transfer' ? '' : S.cats.find(c => c.kind === d.k)?.id || ''; if (d.k === 'transfer' && (!T.to || T.to === T.acc)) T.to = S.accounts.find(a => a.id !== T.acc)?.id || ''; drawTx(); },
-  txCat: d => { T.cat = d.id; drawTx(); }, key: d => pressKey(d.k), txSave: saveTx,
+  addTx: d => openTx(null, d.k === 'income' ? 'income' : 'expense'), editTx: d => { closeSheet(); openTx(S.tx.find(t => t.id === d.id)); },
+  stats: d => { S.screen = 'stats'; S.statsKind = d.k || 'expense'; S.groupFilter = d.g || ''; render(); window.scrollTo(0, 0); },
+  back: () => { S.screen = null; render(); window.scrollTo(0, 0); },
+  statsKind: d => { S.statsKind = d.k; render(); }, grpFilter: d => { S.groupFilter = d.g; render(); },
+  catTx: d => catTxSheet(d.id), accSeg: d => { S.accSeg = d.k; render(); },
+  txKind: d => { T.kind = d.k; T.cat = ''; if (d.k === 'transfer' && (!T.to || T.to === T.acc)) T.to = S.accounts.find(a => a.id !== T.acc)?.id || ''; drawTx(); },
+  txCat: d => { T.cat = T.cat === d.id ? '' : d.id; drawTx(); }, txGrp: d => { T.grp = T.grp === d.id ? '' : d.id; drawTx(); },
+  key: d => pressKey(d.k), txSave: saveTx,
   txDel: async () => { if (!confirm('Видалити операцію?')) return; try { await api.remove('transactions', T.id); closeSheet(); T = null; await reload(); } catch (e) { toast('Помилка: ' + e.message); } },
-  editAcc: d => editAccount(d.id), addAcc: () => editAccount(), editCat: d => editCat(d.id), addCat: () => editCat(),
+  menu, menuCats, menuGroups, addCat: () => editCat(), editCat: d => editCat(d.id), addGroup: () => editGroup(), editGroup: d => editGroup(d.id),
+  editAcc: d => editAccount(d.id), addAcc: () => editAccount(),
   addPlan: () => editPlan(), editPlan: d => editPlan(d.id), addSav: () => editSav(), editSav: d => editSav(d.id),
   pay: async d => {
     const p = S.sched.find(x => x.id === d.id), due = nextDue(p);
     if (!confirm(`Записати витрату «${p.name}» на ${fmt(p.amount)} ₴?`)) return;
     try {
-      await api.insert('transactions', [{ kind: 'expense', amount: p.amount, account_id: p.account_id, category_id: p.category_id, note: p.name, date: todayStr() }]);
+      await api.insert('transactions', [{ kind: 'expense', amount: p.amount, account_id: p.account_id, category_id: p.category_id, group_id: p.group_id, note: p.name, date: todayStr() }]);
       await api.update('scheduled', p.id, { last_paid: due }); await reload(); toast('Платіж записано');
     } catch (e) { toast('Помилка: ' + e.message); }
   },
-  exportJson: () => download(`money-backup-${todayStr()}.json`, JSON.stringify({ accounts: S.accounts, categories: S.cats, transactions: S.tx, scheduled: S.sched, savings: S.sav }, null, 1), 'application/json'),
+  exportJson: () => download(`money-backup-${todayStr()}.json`, JSON.stringify({ accounts: S.accounts, categories: S.cats, groups: S.groups, transactions: S.tx, scheduled: S.sched, savings: S.sav }, null, 1), 'application/json'),
   exportCsv,
   logout: async () => { await api.signOut(); location.reload(); },
 };

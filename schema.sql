@@ -23,6 +23,14 @@ create table if not exists categories (
   created_at timestamptz not null default now()
 );
 
+create table if not exists groups (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  name text not null,
+  sort int not null default 0,
+  created_at timestamptz not null default now()
+);
+
 create table if not exists transactions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null default auth.uid() references auth.users on delete cascade,
@@ -31,6 +39,7 @@ create table if not exists transactions (
   account_id uuid references accounts(id) on delete set null,
   to_account_id uuid references accounts(id) on delete set null,
   category_id uuid references categories(id) on delete set null,
+  group_id uuid references groups(id) on delete set null,
   note text,
   date date not null default current_date,
   created_at timestamptz not null default now()
@@ -44,6 +53,7 @@ create table if not exists scheduled (
   amount numeric not null default 0,
   account_id uuid references accounts(id) on delete set null,
   category_id uuid references categories(id) on delete set null,
+  group_id uuid references groups(id) on delete set null,
   day int not null default 1 check (day between 1 and 31),
   active boolean not null default true,
   last_paid date,
@@ -98,7 +108,7 @@ for each row execute function touch_savings();
 do $$
 declare t text;
 begin
-  foreach t in array array['accounts','categories','transactions','scheduled','savings'] loop
+  foreach t in array array['accounts','categories','groups','transactions','scheduled','savings'] loop
     execute format('alter table %I enable row level security', t);
     execute format('drop policy if exists own on %I', t);
     execute format('create policy own on %I for all using (user_id = auth.uid()) with check (user_id = auth.uid())', t);
