@@ -143,7 +143,11 @@ input[type=color]{width:100%;height:48px;border-radius:14px;border:0;background:
 
 /* ───── v2: головна з діаграмою + панель ───── */
 #app.flush{padding-left:0;padding-right:0;padding-top:0}
-.top{padding:calc(var(--safe-t) + 12px) 16px 34px;background:radial-gradient(120% 70% at 50% 0%,#2b3a63 0%,#171b2e 45%,var(--bg) 100%)}
+.top{padding:calc(var(--safe-t) + 12px) 16px 40px;background:
+  radial-gradient(70% 50% at 8% 0%,rgba(120,84,235,.55),transparent 70%),
+  radial-gradient(60% 45% at 95% 18%,rgba(34,178,196,.38),transparent 70%),
+  radial-gradient(50% 40% at 50% 100%,rgba(255,120,170,.16),transparent 70%),
+  linear-gradient(#10121d,var(--bg))}
 .topbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
 .topbar .sp{width:56px}
 .link{color:var(--accent);font-size:16px;width:56px;text-align:left}
@@ -206,3 +210,28 @@ input[type=color]{width:100%;height:48px;border-radius:14px;border:0;background:
 .btn.big.income{background:linear-gradient(135deg,#5fd6a0,#37b383);color:#06241a}
 .btn.big.transfer{background:linear-gradient(135deg,#8c8e9c,#6a6c7a);color:#fff}
 .mlist .item{padding:15px 0}
+
+/* ───── v3: живіший вигляд ───── */
+.bigdonut svg{filter:drop-shadow(0 10px 30px rgba(130,100,255,.35));animation:pop .7s cubic-bezier(.2,.8,.2,1) both}
+@keyframes pop{from{opacity:0;transform:scale(.86) rotate(-25deg)}to{opacity:1;transform:none}}
+.balpill{display:flex;gap:8px;align-items:baseline;justify-content:center;margin:10px auto 0;padding:9px 18px;border-radius:22px;
+  background:rgba(255,255,255,.09);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12);font-size:14px}
+.balpill b{font-size:17px}
+.gchips button{background:rgba(255,255,255,.07);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.09)}
+.panel{background:linear-gradient(#0f1016,#090a0e 240px);border-top:1px solid rgba(255,255,255,.08)}
+.panel .day{background:transparent;padding:16px 20px 6px;color:var(--muted)}
+.panel .day span:first-child{color:var(--text);font-weight:600;text-transform:none;font-size:14px}
+.tdot span{box-shadow:0 4px 14px rgba(0,0,0,.35);color:#fff;font-size:17px}
+.tamt{font-size:16px}
+.tabbar nav{background:rgba(24,25,34,.78);box-shadow:0 12px 40px rgba(0,0,0,.5);border:1px solid rgba(255,255,255,.08)}
+.tab{transition:transform .12s,background .2s}
+.tab.on{background:rgba(154,140,255,.16)}
+.tab.act.income svg{filter:drop-shadow(0 0 8px rgba(95,214,160,.55))}
+.tab.act.expense svg{filter:drop-shadow(0 0 8px rgba(255,122,138,.55))}
+button:active{transform:scale(.97)}
+.hero{display:block;box-shadow:0 18px 40px rgba(110,70,200,.35);color:inherit}
+.hero .big{font-size:42px}
+.card{border:1px solid rgba(255,255,255,.04)}
+.cats .cat.on{box-shadow:0 0 0 1.5px var(--accent) inset,0 6px 18px rgba(154,140,255,.25)}
+.sheet{background:linear-gradient(#1b1c26,#171820)}
+.srow .ico{box-shadow:0 4px 14px rgba(0,0,0,.35)}
