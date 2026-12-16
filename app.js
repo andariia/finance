@@ -95,10 +95,10 @@ async function load() {
 async function reload() { await load(); render(); }
 
 async function seed() {
-  const ex = [['🛒', 'Продукти', '#5fd6a0'], ['🚌', 'Транспорт', '#6bb8ff'], ['☕', 'Кафе', '#ffc46b'], ['🏠', 'Дім', '#9a8cff'],
-    ['💊', 'Здоровʼя', '#ff7a8a'], ['🎬', 'Розваги', '#ff8fb8'], ['👕', 'Одяг', '#c58bff'], ['🎁', 'Подарунки', '#e6b94f'], ['🔁', 'Підписки', '#7de0e0'], ['✨', 'Інше', '#8c8e9c']]
+  const ex = [['🛒', 'Продукти', '#c8f53b'], ['🚌', 'Транспорт', '#5b8cff'], ['☕', 'Кафе', '#ffa24a'], ['🏠', 'Дім', '#8f6bff'],
+    ['💊', 'Здоровʼя', '#ff7a7a'], ['🎬', 'Розваги', '#ff7ac6'], ['👕', 'Одяг', '#c26bff'], ['🎁', 'Подарунки', '#ffd84a'], ['🔁', 'Підписки', '#4fe3d1'], ['✨', 'Інше', '#9aa0b4']]
     .map(([emoji, name, color], sort) => ({ emoji, name, color, kind: 'expense', sort }));
-  const inc = [['💼', 'Зарплатня', '#5fd6a0'], ['💙', 'Денис', '#6bb8ff'], ['👨‍👩‍👧', 'Батьки', '#ffc46b'], ['✨', 'Інше', '#8c8e9c']]
+  const inc = [['💼', 'Зарплатня', '#c8f53b'], ['💙', 'Денис', '#8f6bff'], ['👨‍👩‍👧', 'Батьки', '#4fe3d1'], ['✨', 'Інше', '#ffa24a']]
     .map(([emoji, name, color], i) => ({ emoji, name, color, kind: 'income', sort: 100 + i }));
   await api.insert('categories', [...ex, ...inc]);
   await api.insert('groups', ['Мої', 'Спільні', 'Денис'].map((name, sort) => ({ name, sort })));
@@ -359,6 +359,7 @@ function menu() {
   openSheet(`<h3>Меню</h3><div class="mlist">
     <button class="item" data-a="menuCats"><div class="grow">Категорії</div><span class="muted">›</span></button>
     <button class="item" data-a="menuGroups"><div class="grow">Групи витрат</div><span class="muted">›</span></button>
+    <button class="item" data-a="cycleMode"><div class="grow">Вигляд</div><span class="muted">${MODE_LABEL[lsGet(MODE_KEY) || 'auto']}</span></button>
     <button class="item" data-a="exportJson"><div class="grow">Резервна копія (JSON)</div><span class="muted">⬇︎</span></button>
     <button class="item" data-a="exportCsv"><div class="grow">Операції (CSV для Excel)</div><span class="muted">⬇︎</span></button>
     <button class="item" data-a="logout"><div class="grow red">Вийти</div></button></div>`);
@@ -463,7 +464,7 @@ const A = {
   txCat: d => { T.cat = T.cat === d.id ? '' : d.id; drawTx(); }, txGrp: d => { T.grp = T.grp === d.id ? '' : d.id; drawTx(); },
   key: d => pressKey(d.k), txSave: saveTx,
   txDel: async () => { if (!confirm('Видалити операцію?')) return; try { await api.remove('transactions', T.id); closeSheet(); T = null; await reload(); } catch (e) { toast('Помилка: ' + e.message); } },
-  menu, menuCats, menuGroups, addCat: () => editCat(), editCat: d => editCat(d.id), addGroup: () => editGroup(), editGroup: d => editGroup(d.id),
+  menu, menuCats, menuGroups, cycleMode: () => { const o = ['auto', 'dark', 'light'], cur = lsGet(MODE_KEY) || 'auto'; lsSet(MODE_KEY, o[(o.indexOf(cur) + 1) % 3]); applyMode(); menu(); }, addCat: () => editCat(), editCat: d => editCat(d.id), addGroup: () => editGroup(), editGroup: d => editGroup(d.id),
   editAcc: d => editAccount(d.id), addAcc: () => editAccount(),
   addPlan: () => editPlan(), editPlan: d => editPlan(d.id), addSav: () => editSav(), editSav: d => editSav(d.id),
   pay: async d => {
@@ -498,8 +499,16 @@ async function start() {
   $('#app').innerHTML = '<div class="loader">Завантаження…</div>';
   try { await load(); render(); } catch (err) { $('#app').innerHTML = `<div class="empty">Помилка: ${esc(err.message || err)}<br><br>Перевір, що SQL зі схемою виконано в Supabase.</div>`; }
 }
-const THEME_KEY = 'money:theme';
-document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || lsGet(THEME_KEY) || 'lime';
+const MODE_KEY = 'money:mode'; // auto | dark | light
+const MODE_LABEL = { auto: 'Авто (як у телефона)', dark: 'Темна', light: 'Світла' };
+function applyMode() {
+  const pref = new URLSearchParams(location.search).get('mode') || lsGet(MODE_KEY) || 'auto';
+  const dark = pref === 'auto' ? window.matchMedia('(prefers-color-scheme: dark)').matches : pref === 'dark';
+  const el = document.documentElement; el.dataset.theme = 'lime'; el.dataset.mode = dark ? 'dark' : 'light';
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#0a0b0e' : '#f1f4e1';
+}
+applyMode();
+try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyMode); } catch { /* old browsers */ }
 (async () => {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!api) return void ($('#app').innerHTML = '<div class="empty">Не заповнено config.js<br>(URL і ключ Supabase).</div>');
