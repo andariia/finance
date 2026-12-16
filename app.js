@@ -130,16 +130,17 @@ function breakdown(ym, kind, group) {
 /* ───────── charts ───────── */
 function donut(items, { size = 200, r = 74, w = 26, center = [] } = {}) {
   const total = items.reduce((s, i) => s + i.value, 0), mid = size / 2;
+  const under = `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" style="stroke:var(--ring,transparent)" stroke-width="${w + 7}"/><circle cx="${mid}" cy="${mid}" r="${r - w / 2}" style="fill:var(--hole,transparent)"/>`;
   const ys = [-16, 9, 29], fs = [12, 23, 12], cl = ['#8c8e9c', '#f3f3f7', '#8c8e9c'];
   const txt = center.map((t, i) => `<text x="${mid}" y="${mid + ys[i]}" text-anchor="middle" fill="${cl[i]}" font-size="${fs[i]}" font-weight="${i === 1 ? 700 : 500}">${esc(t)}</text>`).join('');
-  if (!total) return `<svg viewBox="0 0 ${size} ${size}"><circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="#1f2029" stroke-width="${w}"/>${txt}</svg>`;
+  if (!total) return `<svg viewBox="0 0 ${size} ${size}">${under}<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="#1f2029" stroke-width="${w}"/>${txt}</svg>`;
   const C = 2 * Math.PI * r; let off = 0;
   const segs = items.map(i => {
     const len = i.value / total * C, gap = items.length > 1 ? Math.min(3, len * .5) : 0;
     const s = `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="${i.color}" stroke-width="${w}" stroke-dasharray="${Math.max(len - gap, .1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 ${mid} ${mid})"/>`;
     off += len; return s;
   }).join('');
-  return `<svg viewBox="0 0 ${size} ${size}">${segs}${txt}</svg>`;
+  return `<svg viewBox="0 0 ${size} ${size}">${under}${segs}${txt}</svg>`;
 }
 function bars(ym) {
   const months = [-5, -4, -3, -2, -1, 0].map(n => shiftMonth(ym, n));
@@ -497,6 +498,8 @@ async function start() {
   $('#app').innerHTML = '<div class="loader">Завантаження…</div>';
   try { await load(); render(); } catch (err) { $('#app').innerHTML = `<div class="empty">Помилка: ${esc(err.message || err)}<br><br>Перевір, що SQL зі схемою виконано в Supabase.</div>`; }
 }
+const THEME_KEY = 'money:theme';
+document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') || lsGet(THEME_KEY) || 'lime';
 (async () => {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
   if (!api) return void ($('#app').innerHTML = '<div class="empty">Не заповнено config.js<br>(URL і ключ Supabase).</div>');

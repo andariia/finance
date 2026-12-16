@@ -235,3 +235,82 @@ button:active{transform:scale(.97)}
 .cats .cat.on{box-shadow:0 0 0 1.5px var(--accent) inset,0 6px 18px rgba(154,140,255,.25)}
 .sheet{background:linear-gradient(#1b1c26,#171820)}
 .srow .ico{box-shadow:0 4px 14px rgba(0,0,0,.35)}
+
+/* ═════════ ТЕМА 1: «Лайм і темний» ═════════ */
+html[data-theme=lime]{--bg:#0a0b0e;--card:#15161b;--card2:#1e1f26;--line:#262830;--accent:#c8f53b;--accent2:#8f6bff;--green:#c8f53b;--red:#ff8d7a;--muted:#8a8d99}
+html[data-theme=lime] body{background:var(--bg)}
+html[data-theme=lime] .top{background:
+  radial-gradient(55% 40% at 100% 22%,rgba(143,107,255,.55),transparent 70%),
+  radial-gradient(60% 38% at 0% 62%,rgba(200,245,59,.22),transparent 70%),
+  linear-gradient(#0e0f14,var(--bg))}
+html[data-theme=lime] .link{color:var(--accent);font-weight:600}
+html[data-theme=lime] .monsw button{background:#1b1c22;border:1px solid #2a2c35}
+html[data-theme=lime] .monsw b{font-size:20px;font-weight:700}
+html[data-theme=lime] .bigdonut circle[stroke-dasharray]{stroke-width:20px}
+html[data-theme=lime] .bigdonut svg{filter:drop-shadow(0 0 28px rgba(200,245,59,.18));animation-name:pop}
+html[data-theme=lime] .bigdonut text:nth-of-type(2){font-size:27px;font-weight:800;letter-spacing:-1px}
+html[data-theme=lime] .balpill{background:var(--accent);color:#0a0b0e;border:0;font-weight:600;box-shadow:0 10px 30px rgba(200,245,59,.25)}
+html[data-theme=lime] .balpill b{color:#0a0b0e;font-size:18px}
+html[data-theme=lime] .balpill .muted{color:rgba(10,11,14,.6)}
+html[data-theme=lime] .gchips button{background:#15161b;border:1px solid #262830;border-radius:22px;padding:12px 14px}
+html[data-theme=lime] .gchips b{font-size:19px;letter-spacing:-.3px}
+html[data-theme=lime] .gchips button:first-child{background:#1c2210;border-color:rgba(200,245,59,.35)}
+html[data-theme=lime] .panel{background:#111216;border-radius:34px 34px 0 0;border-top:1px solid #23252d;box-shadow:0 -14px 40px rgba(0,0,0,.5)}
+html[data-theme=lime] .phead b{font-size:30px;letter-spacing:-1px}
+html[data-theme=lime] .panel .day span:first-child{color:#fff}
+html[data-theme=lime] .tdot:before{background:#23252d}
+html[data-theme=lime] .tdot span{box-shadow:none;color:#0a0b0e}
+html[data-theme=lime] .tabbar nav{background:#0d0e11;border:1px solid #23252d;border-radius:34px;padding:7px;max-width:380px;box-shadow:0 18px 40px rgba(0,0,0,.65)}
+html[data-theme=lime] .tab{font-size:0;padding:11px 0;border-radius:28px;color:#8a8d99}
+html[data-theme=lime] .tab svg{width:24px;height:24px}
+html[data-theme=lime] .tab.on{background:var(--accent);color:#0a0b0e;font-size:0;flex:1.5}
+html[data-theme=lime] .tab.on svg{stroke:#0a0b0e}
+html[data-theme=lime] .tab.act.income{color:var(--accent)}
+html[data-theme=lime] .tab.act.expense{color:var(--red)}
+html[data-theme=lime] .btn.primary{background:var(--accent);color:#0a0b0e}
+html[data-theme=lime] .fchips button.on{background:var(--accent)}
+
+/* ═════════ ТЕМА 3: «Нео-брутальний» ═════════ */
+html[data-theme=brutal]{--bg:#a78bfa;--card:#fff;--card2:#fff3da;--line:#111;--text:#111;--muted:#4b4b57;--accent:#ff6b4a;--accent2:#ffd23f;--green:#0b8a4f;--red:#e8352e;--ring:#111;--hole:#fff6e5}
+html[data-theme=brutal] body{background:#a78bfa;color:#111;font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,sans-serif;font-weight:600}
+html[data-theme=brutal] .top{background:#ffc978;border-bottom:3px solid #111;padding-bottom:46px}
+html[data-theme=brutal] .link{color:#111;font-weight:800;text-decoration:underline;text-decoration-thickness:2.5px}
+html[data-theme=brutal] .monsw button{background:#fff;color:#111;border:2.5px solid #111;box-shadow:2px 2px 0 #111}
+html[data-theme=brutal] .monsw b{font-weight:800;font-size:20px;letter-spacing:-.3px}
+html[data-theme=brutal] .bigdonut svg{filter:drop-shadow(5px 5px 0 #111);animation-name:pop}
+html[data-theme=brutal] .bigdonut circle[stroke-dasharray]{stroke-width:30px}
+html[data-theme=brutal] .bigdonut text{fill:#111!important}
+html[data-theme=brutal] .bigdonut text:nth-of-type(2){font-size:26px;font-weight:900}
+html[data-theme=brutal] .balpill{background:#fff;color:#111;border:3px solid #111;box-shadow:4px 4px 0 #111;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:20px}
+html[data-theme=brutal] .balpill b{font-weight:900}
+html[data-theme=brutal] .balpill .muted{color:#4b4b57}
+html[data-theme=brutal] .gchips{padding:2px 4px 6px 2px}
+html[data-theme=brutal] .gchips button{border:3px solid #111;box-shadow:3px 3px 0 #111;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:20px;color:#111}
+html[data-theme=brutal] .gchips button:nth-child(1){background:#c9f27a}
+html[data-theme=brutal] .gchips button:nth-child(2){background:#ffb3e6}
+html[data-theme=brutal] .gchips button:nth-child(3){background:#9fdcff}
+html[data-theme=brutal] .gchips button:nth-child(4){background:#fff}
+html[data-theme=brutal] .gchips small{color:#111;font-weight:700}
+html[data-theme=brutal] .gchips b{font-weight:900}
+html[data-theme=brutal] .panel{background:#fff;color:#111;border:3px solid #111;border-bottom:0;border-radius:32px 32px 0 0;box-shadow:none;margin-top:-30px}
+html[data-theme=brutal] .phead{padding-top:20px}
+html[data-theme=brutal] .phead b{font-weight:900;font-size:26px}
+html[data-theme=brutal] .phead span{color:#111;background:#ffd23f;border:2.5px solid #111;border-radius:14px;padding:2px 12px;font-size:15px;font-weight:800;box-shadow:2px 2px 0 #111}
+html[data-theme=brutal] .panel .day{background:#e9ff9e;border-top:2.5px solid #111;border-bottom:2.5px solid #111;padding:8px 20px;margin-top:6px}
+html[data-theme=brutal] .panel .day span:first-child{color:#111;font-weight:800}
+html[data-theme=brutal] .panel .day span:last-child{color:#111}
+html[data-theme=brutal] .tamt{font-weight:800}
+html[data-theme=brutal] .tdot:before{background:#111;width:2.5px}
+html[data-theme=brutal] .tdot span{border:2.5px solid #111;box-shadow:none;color:#111}
+html[data-theme=brutal] .ttxt .ell:first-child{font-weight:800}
+html[data-theme=brutal] .muted{color:#4b4b57}
+html[data-theme=brutal] .tabbar{background:none}
+html[data-theme=brutal] .tabbar nav{background:#111;border:3px solid #111;border-radius:30px;box-shadow:4px 4px 0 rgba(0,0,0,.35);backdrop-filter:none;-webkit-backdrop-filter:none;max-width:380px}
+html[data-theme=brutal] .tab{color:#fff;font-weight:800;border-radius:24px}
+html[data-theme=brutal] .tab.on{background:#fff;color:#111}
+html[data-theme=brutal] .tab.on svg{stroke:#111}
+html[data-theme=brutal] .tab.act.income{color:#7dffb4}
+html[data-theme=brutal] .tab.act.expense{color:#ff8f86}
+html[data-theme=brutal] .tab svg{filter:none!important}
+.balpill{white-space:nowrap;gap:6px;font-size:13.5px}
+.balpill b{font-size:16px}
