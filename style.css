@@ -394,3 +394,5 @@ html[data-theme=lime][data-mode=light] .pin-keys button[data-k="⌫"]{background
 html,body{touch-action:manipulation;-webkit-text-size-adjust:100%}
 button,a,[data-a]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 input,select,textarea{font-size:16px}
+/* екран коду нижче, щоб великим пальцем діставати до верхнього ряду */
+#app > .pin{justify-content:flex-end;min-height:calc(100vh - var(--safe-t) - 14px);padding-bottom:calc(var(--safe-b) + 34px);margin-bottom:calc(-96px - var(--safe-b))}
