@@ -389,3 +389,8 @@ html[data-theme=lime][data-mode=light] .pin-dots i.on{background:#0f1012;border-
 html[data-theme=lime][data-mode=light] .pin-keys button{background:#e8ecd4}
 html[data-theme=lime][data-mode=light] .pin-keys button[data-k="⌫"]{background:transparent}
 .pin-foot{margin-top:30px;font-size:14px;color:var(--link);max-width:280px}
+
+/* без масштабування: подвійний тап і щипок не збільшують сторінку */
+html,body{touch-action:manipulation;-webkit-text-size-adjust:100%}
+button,a,[data-a]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+input,select,textarea{font-size:16px}

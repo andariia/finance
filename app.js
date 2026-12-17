@@ -653,6 +653,9 @@ function applyMode() {
   const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? '#0a0b0e' : '#f1f4e1';
 }
 applyMode();
+/* iOS ігнорує user-scalable=no, тому щипок блокуємо вручну; подвійний тап вимкнено через touch-action у CSS */
+['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
 try { window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyMode); } catch { /* old browsers */ }
 (async () => {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
