@@ -151,8 +151,8 @@ function breakdown(ym, kind, group) {
 function donut(items, { size = 200, r = 74, w = 26, center = [] } = {}) {
   const total = items.reduce((s, i) => s + i.value, 0), mid = size / 2;
   const under = `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" style="stroke:var(--ring,transparent)" stroke-width="${w + 7}"/><circle cx="${mid}" cy="${mid}" r="${r - w / 2}" style="fill:var(--hole,transparent)"/>`;
-  const ys = [-19, 9, 31], fs = [12, 23, 12], cl = ['#8c8e9c', '#f3f3f7', '#8c8e9c'];
-  const txt = center.map((t, i) => `<text x="${mid}" y="${mid + ys[i]}" text-anchor="middle" fill="${cl[i]}" font-size="${fs[i]}" font-weight="${i === 1 ? 600 : 500}">${esc(t)}</text>`).join('');
+  const ys = [-32, 0, 32], fs = [12, 23, 12], cl = ['#8c8e9c', '#f3f3f7', '#8c8e9c'];
+  const txt = center.map((t, i) => `<text x="${mid}" y="${mid + ys[i]}" text-anchor="middle" dominant-baseline="central" fill="${cl[i]}" font-size="${fs[i]}" font-weight="${i === 1 ? 600 : 500}">${esc(t)}</text>`).join('');
   if (!total) return `<svg viewBox="0 0 ${size} ${size}">${under}<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="#1f2029" stroke-width="${w}"/>${txt}</svg>`;
   const C = 2 * Math.PI * r; let off = 0;
   const segs = items.map(i => {
@@ -296,12 +296,12 @@ function render() {
 function openSheet(html) {
   closeSheet();
   const el = document.createElement('div'); el.className = 'sheet-wrap'; el.id = 'sheet';
-  el.innerHTML = `<div class="scrim" data-a="close"></div><div class="sheet">${html}</div>`;
+  el.innerHTML = `<div class="scrim" data-a="close"></div><div class="sheet"><button class="xbtn" data-a="close" aria-label="Закрити"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button><div class="sbody">${html}</div></div>`;
   document.body.appendChild(el); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('open')));
   return el;
 }
 function closeSheet() { const el = $('#sheet'); if (el) { document.removeEventListener('keydown', keyHandler); el.remove(); } }
-const setSheet = html => { $('#sheet .sheet').innerHTML = html; };
+const setSheet = html => { $('#sheet .sbody').innerHTML = html; };
 
 function fieldHtml(f, v) {
   if (f.type === 'check') return `<label class="check"><input type="checkbox" name="${f.k}" ${v ? 'checked' : ''}><span>${f.label}</span></label>`;
@@ -425,7 +425,7 @@ function drawTx() {
   const cats = root ? [root, ...tops(T.kind).filter(c => c.id !== root.id)] : tops(T.kind);
   const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', ',', '0', '⌫', '+'];
   const sel = (id, arr, cur) => `<select id="${id}">${arr.map(a => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>`;
-  setSheet(`<div class="seg">${[['expense', 'Витрата'], ['income', 'Дохід']].map(([k, l]) => `<button class="${T.kind === k ? 'on' : ''}" data-a="txKind" data-k="${k}">${l}</button>`).join('')}</div>
+  setSheet(`<div class="seg withx">${[['expense', 'Витрата'], ['income', 'Дохід']].map(([k, l]) => `<button class="${T.kind === k ? 'on' : ''}" data-a="txKind" data-k="${k}">${l}</button>`).join('')}</div>
     <div class="amt"><div class="expr">${isExpr ? esc(T.expr) : ''}</div><div class="val ${T.kind === 'income' ? 'green' : T.kind === 'expense' ? 'red' : ''}">${T.kind === 'expense' ? '−' : T.kind === 'income' ? '+' : ''}${val == null ? '0' : fmt(val)} ₴</div></div>
     ${T.kind === 'expense' && S.groups.length ? `<div class="fchips tight">${S.groups.map(g => `<button class="${T.grp === g.id ? 'on' : ''}" data-a="txGrp" data-id="${g.id}">${esc(g.name)}</button>`).join('')}</div>` : ''}
     <div class="cats">${cats.map(c => `<button class="cat ${root && root.id === c.id ? 'on' : ''}" data-a="txCat" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join('')}</div>
