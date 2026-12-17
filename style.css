@@ -396,3 +396,24 @@ button,a,[data-a]{touch-action:manipulation;-webkit-tap-highlight-color:transpar
 input,select,textarea{font-size:16px}
 /* екран коду нижче, щоб великим пальцем діставати до верхнього ряду */
 #app > .pin{justify-content:flex-end;min-height:calc(100vh - var(--safe-t) - 14px);padding-bottom:calc(var(--safe-b) + 34px);margin-bottom:calc(-96px - var(--safe-b))}
+
+/* тост читається в обох темах */
+#toast{color:#fff}
+/* графіка на екрані коду */
+.pin-art{position:fixed;left:0;right:0;top:0;height:58vh;overflow:hidden;pointer-events:none;z-index:0}
+.pin-art i{position:absolute;border-radius:50%;filter:blur(46px)}
+.pin-art .b1{width:360px;height:360px;left:-120px;top:-110px;background:#c8f53b;opacity:.95}
+.pin-art .b2{width:330px;height:330px;right:-130px;top:40px;background:#8f6bff;opacity:.85}
+.pin-art .b3{width:240px;height:240px;left:30%;top:210px;background:#ff7ac6;opacity:.45}
+.pin-art:after{content:"";position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(transparent,var(--bg))}
+.pin-art .rings{position:absolute;left:50%;top:calc(var(--safe-t) + 18vh);width:min(420px,110vw);transform:translate(-50%,-50%);animation:spin 60s linear infinite}
+.pin-art .rings circle{fill:none;stroke:rgba(15,16,18,.16);stroke-width:1.2}
+.pin-art .rings .dot{stroke:none;fill:#0f1012;opacity:.75}
+.pin-art .rings .d2{fill:#7c4dff;opacity:.9}.pin-art .rings .d3{fill:#fff;opacity:.9}
+html[data-mode=dark] .pin-art .rings circle{stroke:rgba(255,255,255,.18)}
+html[data-mode=dark] .pin-art .rings .dot{fill:#c8f53b}
+.pin-art .logo-tile{position:absolute;left:50%;top:calc(var(--safe-t) + 18vh);transform:translate(-50%,-50%);width:92px;height:92px;border-radius:26px;display:grid;place-items:center;
+  font-size:52px;font-weight:700;color:#0d0e13;background:linear-gradient(150deg,#eaff9a,#c8f53b 45%,#a8e01a);box-shadow:0 18px 40px rgba(80,110,0,.35),inset 0 1px 0 rgba(255,255,255,.6)}
+@keyframes spin{to{transform:translate(-50%,-50%) rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.pin-art .rings{animation:none}}
+#app > .pin{position:relative;z-index:1}

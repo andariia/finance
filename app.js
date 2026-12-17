@@ -574,10 +574,10 @@ async function pinCheck(pin) { const [salt, h] = lsGet(PIN_KEY).split('.'); retu
 async function pinSave(pin) { const salt = [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, '0')).join(''); lsSet(PIN_KEY, salt + '.' + await pinHash(pin, salt)); }
 
 /* Клавіатура для коду. onFull(pin) повертає true (прийнято) або текст помилки. */
-function pinPad(root, { title, sub, foot }, onFull) {
+function pinPad(root, { title, sub, foot, art }, onFull) {
   let v = '';
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'];
-  root.innerHTML = `<div class="pin"><div class="pin-t">${esc(title)}</div><div class="pin-s" id="ps">${esc(sub || '')}</div>
+  root.innerHTML = `${art ? PIN_ART : ''}<div class="pin"><div class="pin-t">${esc(title)}</div><div class="pin-s" id="ps">${esc(sub || '')}</div>
     <div class="pin-dots" id="pd">${'<i></i>'.repeat(4)}</div>
     <div class="pin-keys">${keys.map(k => k ? `<button data-k="${k}" aria-label="${k === '⌫' ? 'Стерти' : k}">${k === '⌫' ? '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M9 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5-6 5-6z M12 10l4 4m0-4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>' : k}</button>` : '<span></span>').join('')}</div>
     ${foot ? `<button class="pin-foot" id="pf">${esc(foot.text)}</button>` : ''}</div>`;
@@ -593,10 +593,14 @@ function pinPad(root, { title, sub, foot }, onFull) {
   root.querySelectorAll('.pin-keys button').forEach(b => b.onclick = () => press(b.dataset.k));
   if (foot) root.querySelector('#pf').onclick = foot.on;
 }
+const PIN_ART = `<div class="pin-art" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i>
+  <svg class="rings" viewBox="0 0 400 400"><circle cx="200" cy="200" r="96"/><circle cx="200" cy="200" r="142"/><circle cx="200" cy="200" r="190"/>
+  <circle class="dot d1" cx="296" cy="200" r="7"/><circle class="dot d2" cx="200" cy="58" r="5"/><circle class="dot d3" cx="66" cy="266" r="9"/></svg>
+  <div class="logo-tile">₴</div></div>`;
 function showLock(then) {
   locked = true; closeSheet();
   const fails = () => +lsGet(PIN_FAILS) || 0;
-  pinPad($('#app'), { title: 'Гроші', sub: 'Введи код', foot: { text: 'Забула код? Вийти й увійти паролем', on: forgotPin } }, async pin => {
+  pinPad($('#app'), { art: true, title: 'Гроші', sub: 'Введи код', foot: { text: 'Забула код? Вийти й увійти паролем', on: forgotPin } }, async pin => {
     if (await pinCheck(pin)) { lsSet(PIN_FAILS, '0'); locked = false; then(); return true; }
     const n = fails() + 1; lsSet(PIN_FAILS, String(n));
     if (n >= 10) { await forgotPin(true); return true; }
