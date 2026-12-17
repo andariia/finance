@@ -386,6 +386,7 @@ function menu() {
     <button class="item" data-a="menuCats"><div class="grow">Категорії</div><span class="muted">›</span></button>
     <button class="item" data-a="menuGroups"><div class="grow">Групи витрат</div><span class="muted">›</span></button>
     <button class="item" data-a="cycleMode"><div class="grow">Вигляд</div><span class="muted">${MODE_LABEL[lsGet(MODE_KEY) || 'auto']}</span></button>
+    <button class="item" data-a="toggleLock"><div class="grow">Face ID при відкритті</div><span class="muted">${lockOn() ? 'увімкнено' : 'вимкнено'}</span></button>
     <button class="item" data-a="exportJson"><div class="grow">Резервна копія (JSON)</div><span class="muted">⬇︎</span></button>
     <button class="item" data-a="exportCsv"><div class="grow">Операції (CSV для Excel)</div><span class="muted">⬇︎</span></button>
     <button class="item" data-a="pickImport"><div class="grow">Імпорт з файлу (JSON)</div><span class="muted">⬆︎</span></button>
@@ -551,12 +552,55 @@ const A = {
     } catch (e) { toast('Помилка: ' + e.message); }
   },
   exportJson: () => download(`money-backup-${todayStr()}.json`, JSON.stringify({ accounts: S.accounts, categories: S.cats, groups: S.groups, transactions: S.tx, scheduled: S.sched, savings: S.sav }, null, 1), 'application/json'),
-  exportCsv, pickImport,
+  exportCsv, pickImport, toggleLock,
   logout: async () => { await api.signOut(); location.reload(); },
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el || !A[el.dataset.a]) return;
   e.preventDefault(); A[el.dataset.a](el.dataset);
+});
+
+
+/* ───────── блокування: Face ID / код телефона (WebAuthn, ключ лишається на пристрої) ───────── */
+const LOCK_KEY = 'money:lock';
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+const lockOn = () => !!lsGet(LOCK_KEY);
+let locked = false, started = false, hiddenAt = 0;
+async function enableLock() {
+  if (!window.PublicKeyCredential || !navigator.credentials) return toast('Цей браузер не підтримує Face ID для сайтів');
+  try {
+    const c = await navigator.credentials.create({ publicKey: {
+      challenge: rnd(32), rp: { name: 'Гроші' }, user: { id: rnd(16), name: 'Гроші', displayName: 'Гроші' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
+    lsSet(LOCK_KEY, b64u(c.rawId)); toast('Face ID увімкнено'); menu();
+  } catch (e) { if (e.name !== 'NotAllowedError') toast('Не вдалося увімкнути: ' + (e.message || e.name)); }
+}
+function toggleLock() {
+  if (!lockOn()) return enableLock();
+  if (!confirm('Вимкнути Face ID при відкритті?')) return;
+  try { localStorage.removeItem(LOCK_KEY); } catch { /* ignore */ }
+  menu();
+}
+const verify = () => navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64u(lsGet(LOCK_KEY)) }], userVerification: 'required', timeout: 60000 } });
+function showLock(then) {
+  locked = true; closeSheet();
+  $('#app').innerHTML = `<div class="login lock"><div class="logo">🔒</div><h1>Гроші</h1>
+    <button class="btn primary" id="unl">Розблокувати</button><div class="err" id="er"></div>
+    <button class="link" id="lout" style="margin-top:18px">Вийти й увійти паролем</button></div>`;
+  const go = async quiet => {
+    try { await verify(); locked = false; then(); }
+    catch (e) { if (!quiet && e.name !== 'NotAllowedError') $('#er').textContent = 'Не вдалося: ' + (e.message || e.name); }
+  };
+  $('#unl').onclick = () => go(false);
+  $('#lout').onclick = async () => { try { localStorage.removeItem(LOCK_KEY); } catch { /* ignore */ } await api.signOut(); location.reload(); };
+  go(true);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (started && lockOn() && !locked && hiddenAt && Date.now() - hiddenAt > 60000) showLock(render);
 });
 
 /* ───────── boot ───────── */
@@ -571,6 +615,8 @@ function showLogin(msg) {
   };
 }
 async function start() {
+  if (lockOn() && !started) return showLock(() => { started = true; start(); });
+  started = true;
   $('#app').innerHTML = '<div class="loader">Завантаження…</div>';
   try { await load(); render(); } catch (err) { $('#app').innerHTML = `<div class="empty">Помилка: ${esc(err.message || err)}<br><br>Перевір, що SQL зі схемою виконано в Supabase.</div>`; }
 }
