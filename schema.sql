@@ -111,6 +111,8 @@ declare t text;
 begin
   foreach t in array array['accounts','categories','groups','transactions','scheduled','savings'] loop
     execute format('alter table %I enable row level security', t);
+    execute format('grant select, insert, update, delete on table %I to authenticated', t);
+    execute format('revoke all on table %I from anon', t);
     execute format('drop policy if exists own on %I', t);
     execute format('create policy own on %I for all using (user_id = auth.uid()) with check (user_id = auth.uid())', t);
   end loop;
