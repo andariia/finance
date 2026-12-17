@@ -330,3 +330,11 @@ html[data-theme=lime] .tab.on{background:var(--accent);color:#0a0b0e;flex:1.5}
 html[data-theme=lime] .tab.on svg{stroke:#0a0b0e}
 html[data-theme=lime] .tab.act.income{color:var(--accent)}
 html[data-theme=lime] .tab.act.expense{color:#ff8d7a}
+
+/* підкатегорії */
+.srow.kid{padding-top:6px;padding-bottom:6px;padding-left:42px;border-top:0!important}
+.srow.kid .ico{width:32px;height:32px;font-size:15px;box-shadow:none}
+.srow.kid b{font-size:15px;font-weight:600}
+.cats.sub{margin-top:-6px}
+.cats.sub .cat{width:62px;padding:5px 2px;font-size:10.5px;opacity:.95}
+.cats.sub .cat span{font-size:18px}

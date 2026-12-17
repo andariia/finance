@@ -95,33 +95,20 @@ async function load() {
 async function reload() { await load(); render(); }
 
 async function seed() {
-  const ex = [
-    ['🏠', 'Rent', '#c8f53b', 20000],
-    ['🛒', 'Food / Groceries', '#8f6bff', 15000],
-    ['🍔', 'Outdoor food', '#ffa24a'],
-    ['🥗', 'Work food', '#4fe3d1', 3000],
-    ['🎁', 'Presents', '#ff7ac6'],
-    ['🤝', 'Charity', '#ffd84a'],
-    ['🐾', 'Pet', '#c26bff'],
-    ['👕', 'Clothing', '#5b8cff'],
-    ['💊', 'Health / Insurance', '#ff7a7a'],
-    ['📚', 'Education / Book', '#a6e22e'],
-    ['🔧', 'Home / Repair', '#9aa0b4'],
-    ['🛋️', 'Apartment', '#b38cff'],
-    ['🧾', 'Bill', '#e4ff6a', 3500],
-    ['🌐', 'Internet', '#5fd0ff'],
-    ['📱', 'Cell phone', '#7a8cff'],
-    ['🔁', 'Subscription', '#4fe3d1'],
-    ['🎬', 'Entertainment', '#ff9ad5'],
-    ['🏋️', 'Gym', '#d4ff3a'],
-    ['✈️', 'Travel', '#6bb8ff'],
-    ['💅', 'Personal care', '#f3a6ff'],
-    ['📈', 'Invest', '#7dffa8'],
-    ['🏷️', 'Sale', '#ffc46b']]
-    .map(([emoji, name, color, monthly_limit], sort) => ({ emoji, name, color, monthly_limit: monthly_limit || null, kind: 'expense', sort }));
+  /* [емодзі, назва, колір, ліміт, [підкатегорії: [емодзі, назва]]] */
+  const ex = [['🏠', 'Оренда', '#c8f53b', 20000], ['🛒', 'Продукти', '#8f6bff', 15000], ['🍔', 'Їжа поза домом', '#ffa24a'],
+    ['🧾', 'Комуналка', '#e4ff6a', 3500, [['🏢', 'Квартира'], ['🌐', 'Інтернет'], ['📱', 'Телефон']]],
+    ['🛋️', 'Квартира', '#b38cff'], ['📚', 'Навчання', '#a6e22e', 0, [['🎌', 'Японська'], ['📖', 'Книги']]],
+    ['🐭', 'Миші', '#c26bff'], ['🏋️', 'Спорт', '#d4ff3a'], ['📈', 'Інвестиції', '#7dffa8'], ['🎁', 'Подарунки', '#ff7ac6'],
+    ['🤝', 'Благодійність', '#ffd84a'], ['🥗', 'Їжа на роботі', '#4fe3d1', 3000], ['👕', 'Одяг', '#5b8cff'], ['💳', 'Кредит', '#9aa0b4'],
+    ['💊', 'Здоровʼя', '#ff7a7a', 0, [['🩺', 'Лікар'], ['💊', 'Аптека']]], ['🔁', 'Підписки', '#4fe3d1'], ['🚌', 'Транспорт', '#5fd0ff'],
+    ['🎬', 'Розваги', '#ff9ad5'], ['💅', 'Догляд', '#f3a6ff'], ['🔧', 'Побут і ремонт', '#9aa0b4'], ['✨', 'Інше', '#9a8cff']];
   const inc = [['💼', 'Зарплатня', '#c8f53b'], ['💙', 'Денис', '#8f6bff'], ['👨‍👩‍👧', 'Батьки', '#4fe3d1'], ['✨', 'Інше', '#ffa24a']]
     .map(([emoji, name, color], i) => ({ emoji, name, color, kind: 'income', sort: 100 + i }));
-  await api.insert('categories', [...ex, ...inc]);
+  const parents = await api.insert('categories', [...ex.map(([emoji, name, color, lim], sort) => ({ emoji, name, color, monthly_limit: lim || null, kind: 'expense', sort })), ...inc]);
+  const kids = [];
+  ex.forEach(([, name, color, , sub], i) => (sub || []).forEach(([emoji, n], j) => kids.push({ emoji, name: n, color, kind: 'expense', sort: 300 + i * 10 + j, parent_id: parents.find(p => p.name === name && p.kind === 'expense').id })));
+  if (kids.length) await api.insert('categories', kids);
   await api.insert('groups', ['Мої', 'Спільні', 'Денис'].map((name, sort) => ({ name, sort })));
   await api.insert('accounts', [{ name: 'Основний рахунок', kind: 'debit', balance: 0, sort: 0 }]);
   await load();
@@ -129,6 +116,11 @@ async function seed() {
 
 /* ───────── derived ───────── */
 const catById = id => S.cats.find(c => c.id === id);
+const kidsOf = id => S.cats.filter(c => c.parent_id === id);
+const tops = kind => S.cats.filter(c => !c.parent_id && (!kind || c.kind === kind));
+const rootOf = c => (c && c.parent_id && catById(c.parent_id)) || c;
+const catLabel = c => c ? (c.parent_id && catById(c.parent_id) ? `${catById(c.parent_id).name} › ${c.name}` : c.name) : 'Без категорії';
+const catPath = c => c.parent_id && catById(c.parent_id) ? `${catById(c.parent_id).name}/${c.name}` : c.name;
 const accById = id => S.accounts.find(a => a.id === id);
 const grpById = id => S.groups.find(g => g.id === id);
 const monthTx = ym => S.tx.filter(t => ymOf(t.date) === ym);
@@ -143,9 +135,16 @@ const dueText = d => { const n = daysBetween(todayStr(), d); return n < 0 ? ['п
 function breakdown(ym, kind, group) {
   const list = monthTx(ym).filter(t => t.kind === kind && (!group || t.group_id === group));
   const m = {};
-  list.forEach(t => { const k = t.category_id || '_'; (m[k] = m[k] || { value: 0, n: 0 }); m[k].value += t.amount; m[k].n++; });
-  return Object.entries(m).map(([id, v]) => { const c = catById(id); return { id, c, label: c ? c.name : 'Без категорії', emoji: c ? c.emoji : '•', color: c ? c.color : '#8c8e9c', value: r2(v.value), n: v.n }; })
-    .sort((a, b) => b.value - a.value);
+  list.forEach(t => {
+    const c = catById(t.category_id), r = rootOf(c), k = r ? r.id : '_';
+    const e = m[k] = m[k] || { value: 0, n: 0, kids: {} }; e.value += t.amount; e.n++;
+    if (c && r && c.id !== r.id) { const kk = e.kids[c.id] = e.kids[c.id] || { value: 0, n: 0 }; kk.value += t.amount; kk.n++; }
+  });
+  return Object.entries(m).map(([id, v]) => {
+    const c = catById(id), kids = Object.entries(v.kids).map(([kid, x]) => { const cc = catById(kid); return { id: kid, c: cc, label: cc.name, emoji: cc.emoji, color: cc.color, value: r2(x.value), n: x.n }; }).sort((a, b) => b.value - a.value);
+    const rest = r2(v.value - kids.reduce((s, x) => s + x.value, 0));
+    return { id, c, label: c ? c.name : 'Без категорії', emoji: c ? c.emoji : '•', color: c ? c.color : '#8c8e9c', value: r2(v.value), n: v.n, kids, rest: kids.length && rest > 0 ? rest : 0 };
+  }).sort((a, b) => b.value - a.value);
 }
 
 /* ───────── charts ───────── */
@@ -211,7 +210,7 @@ function txRow(t) {
   const sign = t.kind === 'income' ? '+' : t.kind === 'expense' ? '−' : '';
   const emoji = t.kind === 'transfer' ? '🔄' : c ? c.emoji : '•';
   const col = t.kind === 'transfer' ? '#8c8e9c' : c ? c.color : '#8c8e9c';
-  const title = t.kind === 'transfer' ? 'Переказ' : c ? c.name : 'Без категорії';
+  const title = t.kind === 'transfer' ? 'Переказ' : catLabel(c);
   const sub = [g?.name, t.note, t.kind === 'transfer' ? `${a?.name ?? '?'} → ${to?.name ?? '?'}` : S.accounts.length > 1 ? a?.name : ''].filter(Boolean).join(' · ');
   return `<button class="trow" data-a="editTx" data-id="${t.id}">
     <div class="tamt ${t.kind === 'income' ? 'green' : t.kind === 'expense' ? 'red' : ''}">${sign}${fmt(t.amount)} ₴</div>
@@ -232,9 +231,11 @@ function viewStats() {
     <div class="bigdonut static">${donut(items, { size: 220, r: 82, w: 30, center: [MONTHS[m], fmt(total) + ' ₴', kind === 'expense' ? 'витрати' : 'доходи'] })}</div></div>
   <div class="panel">${items.length ? items.map(i => {
     const lim = kind === 'expense' && !grp && i.c?.monthly_limit > 0 ? i.c.monthly_limit : 0, p = lim ? i.value / lim : 0;
+    const sub = (id, ico, label, n, v, emoji) => `<button class="srow kid" data-a="catTx" data-id="${id}"><div class="ico" style="background:${ico}">${emoji}</div><div class="grow"><div class="ell">${esc(label)} <sup class="green">${n}</sup></div></div><div class="right"><b>${fmt(v)} ₴</b></div></button>`;
     return `<button class="srow" data-a="catTx" data-id="${i.id}"><div class="ico" style="background:${i.color}">${i.emoji}</div>
       <div class="grow"><div class="ell">${esc(i.label)} <sup class="green">${i.n}</sup></div>${lim ? `<div class="prog thin"><i style="width:${Math.min(100, p * 100)}%;background:${p > 1 ? 'var(--red)' : p > .8 ? 'var(--amber)' : 'var(--green)'}"></i></div>` : ''}</div>
-      <div class="right"><b>${fmt(i.value)} ₴</b>${lim ? `<div class="muted" style="font-size:12px">з ${fmt(lim)} ₴</div>` : `<div class="muted" style="font-size:12px">${Math.round(i.value / total * 100)}%</div>`}</div></button>`;
+      <div class="right"><b>${fmt(i.value)} ₴</b>${lim ? `<div class="muted" style="font-size:12px">з ${fmt(lim)} ₴</div>` : `<div class="muted" style="font-size:12px">${Math.round(i.value / total * 100)}%</div>`}</div></button>`
+      + i.kids.map(k => sub(k.id, k.color, k.label, k.n, k.value, k.emoji)).join('') + (i.rest ? sub(i.id, '#8c8e9c', 'Загальне', '', i.rest, '•') : '');
   }).join('') : '<div class="empty">Немає даних за цей місяць</div>'}
   <div class="sec" style="margin-top:22px">6 місяців</div><div class="card">${bars(S.month)}
     <div class="row muted" style="font-size:12px;justify-content:center;gap:16px"><span><span class="green">●</span> доходи</span><span><span style="color:#9a8cff">●</span> витрати</span></div></div></div>`;
@@ -335,7 +336,7 @@ function formSheet({ title, fields, values = {}, onSave, onDelete, after }) {
 }
 
 const accOpts = none => [...(none ? [{ v: '', l: '—' }] : []), ...S.accounts.map(a => ({ v: a.id, l: a.name }))];
-const catOpts = kind => [{ v: '', l: 'Без категорії' }, ...S.cats.filter(c => !kind || c.kind === kind).map(c => ({ v: c.id, l: `${c.emoji} ${c.name}` }))];
+const catOpts = kind => [{ v: '', l: 'Без категорії' }, ...(kind ? tops(kind) : tops()).flatMap(c => [c, ...kidsOf(c.id)]).map(c => ({ v: c.id, l: `${c.emoji} ${catLabel(c)}` }))];
 const grpOpts = () => [{ v: '', l: 'Без групи' }, ...S.groups.map(g => ({ v: g.id, l: g.name }))];
 
 const editAccount = id => { const a = id && accById(id); formSheet({
@@ -349,8 +350,12 @@ const editAccount = id => { const a = id && accById(id); formSheet({
 const editCat = id => { const c = id && catById(id); formSheet({
   title: c ? 'Категорія' : 'Нова категорія', values: c || { kind: 'expense', emoji: '✨', color: '#9a8cff' },
   fields: [{ k: 'emoji', label: 'Емодзі', req: 1 }, { k: 'name', label: 'Назва', req: 1 }, { k: 'kind', label: 'Тип', type: 'select', options: [{ v: 'expense', l: 'Витрата' }, { v: 'income', l: 'Дохід' }] },
-    { k: 'color', label: 'Колір', type: 'color' }, { k: 'monthly_limit', label: 'Ліміт на місяць, ₴ (необовʼязково)', type: 'number', hint: 'Якщо задати, у розбивці зʼявиться шкала витрат.' }],
-  onSave: v => c ? api.update('categories', c.id, v) : api.insert('categories', [{ ...v, sort: S.cats.length }]),
+    { k: 'parent_id', label: 'Входить до', type: 'select', options: [{ v: '', l: '— головна категорія' }, ...tops().filter(p => !c || p.id !== c.id).map(p => ({ v: p.id, l: `${p.emoji} ${p.name}` }))], hint: 'Підкатегорія додається до батьківської в розбивці. Витрату можна записати і просто в головну.' },
+    { k: 'color', label: 'Колір', type: 'color' }, { k: 'monthly_limit', label: 'Ліміт на місяць, ₴ (необовʼязково)', type: 'number', hint: 'Для головної категорії рахується разом з підкатегоріями.' }],
+  onSave: v => {
+    if (v.parent_id) { const par = catById(v.parent_id); if (c && kidsOf(c.id).length) throw new Error('У цієї категорії є підкатегорії, вона не може бути підкатегорією'); v.kind = par.kind; }
+    return c ? api.update('categories', c.id, v) : api.insert('categories', [{ ...v, sort: S.cats.length }]);
+  },
   onDelete: c ? () => api.remove('categories', c.id) : null, after: menuCats }); };
 
 const editGroup = id => { const g = id && grpById(id); formSheet({
@@ -387,9 +392,10 @@ function menu() {
     <button class="item" data-a="logout"><div class="grow red">Вийти</div></button></div>`);
 }
 function menuCats() {
-  const row = c => `<button class="item" data-a="editCat" data-id="${c.id}"><div class="ico" style="background:${c.color}2a">${c.emoji}</div><div class="grow">${esc(c.name)}</div>${c.monthly_limit ? `<span class="muted">ліміт ${fmt(c.monthly_limit)} ₴</span>` : ''}</button>`;
-  openSheet(`<h3>Категорії</h3><div class="sec" style="margin-top:0">Витрати</div>${S.cats.filter(c => c.kind === 'expense').map(row).join('')}
-    <div class="sec">Доходи</div>${S.cats.filter(c => c.kind === 'income').map(row).join('')}
+  const row = (c, kid) => `<button class="item" data-a="editCat" data-id="${c.id}" ${kid ? 'style="padding-left:34px"' : ''}><div class="ico" style="background:${c.color}2a">${c.emoji}</div><div class="grow">${esc(c.name)}</div>${c.monthly_limit ? `<span class="muted">ліміт ${fmt(c.monthly_limit)} ₴</span>` : ''}</button>`;
+  const block = kind => tops(kind).map(c => row(c) + kidsOf(c.id).map(k => row(k, 1)).join('')).join('');
+  openSheet(`<h3>Категорії</h3><div class="sec" style="margin-top:0">Витрати</div>${block('expense')}
+    <div class="sec">Доходи</div>${block('income')}
     <div class="btns" style="margin-top:14px"><button class="btn primary" data-a="addCat">+ Нова категорія</button></div>`);
 }
 function menuGroups() {
@@ -400,8 +406,9 @@ function menuGroups() {
 function catTxSheet(id) {
   const kind = S.statsKind, grp = kind === 'expense' ? S.groupFilter : '';
   const c = catById(id === '_' ? null : id);
-  const list = monthTx(S.month).filter(t => t.kind === kind && (t.category_id || '_') === id && (!grp || t.group_id === grp)).sort((a, b) => b.date.localeCompare(a.date));
-  openSheet(`<h3>${c ? c.emoji + ' ' + esc(c.name) : 'Без категорії'} · ${MON_S[+S.month.slice(5) - 1].toLowerCase()}</h3>${list.map(t => `<div class="muted" style="font-size:12px;margin-top:8px">${dayLabel(t.date)}</div>${txRow(t)}`).join('')}`);
+  const match = t => id === '_' ? !t.category_id : t.category_id === id || (catById(t.category_id) || {}).parent_id === id;
+  const list = monthTx(S.month).filter(t => t.kind === kind && match(t) && (!grp || t.group_id === grp)).sort((a, b) => b.date.localeCompare(a.date));
+  openSheet(`<h3>${c ? c.emoji + ' ' + esc(catLabel(c)) : 'Без категорії'} · ${MON_S[+S.month.slice(5) - 1].toLowerCase()}</h3>${list.map(t => `<div class="muted" style="font-size:12px;margin-top:8px">${dayLabel(t.date)}</div>${txRow(t)}`).join('')}`);
 }
 
 /* ───────── add / edit transaction with calculator ───────── */
@@ -414,13 +421,14 @@ function openTx(tx, kind = 'expense') {
 }
 function drawTx() {
   const val = calc(T.expr.replace(/[+\-×÷*/−]+$/, '')), isExpr = /[+\-×÷*/−]/.test(T.expr.replace(/^-/, ''));
-  const cats = S.cats.filter(c => c.kind === T.kind);
+  const cats = tops(T.kind), root = rootOf(catById(T.cat)), kids = root ? kidsOf(root.id) : [];
   const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', ',', '0', '⌫', '+'];
   const sel = (id, arr, cur) => `<select id="${id}">${arr.map(a => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>`;
   setSheet(`<div class="seg">${[['expense', 'Витрата'], ['income', 'Дохід']].map(([k, l]) => `<button class="${T.kind === k ? 'on' : ''}" data-a="txKind" data-k="${k}">${l}</button>`).join('')}</div>
     <div class="amt"><div class="expr">${isExpr ? esc(T.expr) : ''}</div><div class="val ${T.kind === 'income' ? 'green' : T.kind === 'expense' ? 'red' : ''}">${T.kind === 'expense' ? '−' : T.kind === 'income' ? '+' : ''}${val == null ? '0' : fmt(val)} ₴</div></div>
     ${T.kind === 'expense' && S.groups.length ? `<div class="fchips tight">${S.groups.map(g => `<button class="${T.grp === g.id ? 'on' : ''}" data-a="txGrp" data-id="${g.id}">${esc(g.name)}</button>`).join('')}</div>` : ''}
-    <div class="cats">${cats.map(c => `<button class="cat ${T.cat === c.id ? 'on' : ''}" data-a="txCat" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join('')}</div>
+    <div class="cats">${cats.map(c => `<button class="cat ${root && root.id === c.id ? 'on' : ''}" data-a="txCat" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join('')}</div>
+    ${kids.length ? `<div class="cats sub">${kids.map(c => `<button class="cat ${T.cat === c.id ? 'on' : ''}" data-a="txCat" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join('')}</div>` : ''}
     <div class="two-col" ${S.accounts.length > 1 ? '' : 'style="grid-template-columns:1fr"'}>${S.accounts.length > 1 ? `<label class="fld" style="margin:0"><span>Рахунок</span>${sel('tAcc', S.accounts, T.acc)}</label>` : ''}
       <label class="fld" style="margin:0"><span>Дата</span><input type="date" id="tDate" value="${T.date}"></label></div>
     <label class="fld" style="margin-bottom:0"><span>Опис</span><input type="text" id="tNote" value="${esc(T.note)}" placeholder="необовʼязково" autocomplete="off"></label>
@@ -468,7 +476,7 @@ function download(name, text, type) {
 }
 function exportCsv() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const rows = [['date', 'kind', 'amount', 'category', 'group', 'account', 'to_account', 'note'], ...[...S.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.kind, t.amount, catById(t.category_id)?.name, grpById(t.group_id)?.name, accById(t.account_id)?.name, accById(t.to_account_id)?.name, t.note])];
+  const rows = [['date', 'kind', 'amount', 'category', 'group', 'account', 'to_account', 'note'], ...[...S.tx].sort((a, b) => a.date.localeCompare(b.date)).map(t => [t.date, t.kind, t.amount, catLabel(catById(t.category_id)), grpById(t.group_id)?.name, accById(t.account_id)?.name, accById(t.to_account_id)?.name, t.note])];
   download(`money-${todayStr()}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
 }
 
@@ -493,13 +501,19 @@ async function doImport(file) {
   let done = 0;
   try {
     closeSheet(); toast('Імпорт…');
-    const need = (d.categories || []).filter(c => !S.cats.some(x => x.kind === c.kind && norm(x.name) === norm(c.name)));
-    if (need.length) {
-      await api.insert('categories', need.map((c, i) => ({ name: c.name, kind: c.kind, emoji: c.emoji || '•', color: c.color || '#9aa0b4', monthly_limit: c.monthly_limit ?? null, sort: 200 + S.cats.length + i })));
-      await load();
+    const have = () => new Set(S.cats.map(c => c.kind + '|' + norm(catPath(c))));
+    const key = (k, n, par) => k + '|' + norm(par ? par + '/' + n : n);
+    const want = d.categories || [];
+    const mk = (c, i, parent_id) => ({ name: c.name, kind: c.kind, emoji: c.emoji || '•', color: c.color || '#9aa0b4', monthly_limit: c.monthly_limit ?? null, sort: 200 + S.cats.length + i, parent_id: parent_id || null });
+    const needTop = want.filter(c => !c.parent && !have().has(key(c.kind, c.name)));
+    if (needTop.length) { await api.insert('categories', needTop.map((c, i) => mk(c, i))); await load(); }
+    const needKid = want.filter(c => c.parent && !have().has(key(c.kind, c.name, c.parent)));
+    if (needKid.length) {
+      const par = c => (tops(c.kind).find(p => norm(p.name) === norm(c.parent)) || {}).id;
+      await api.insert('categories', needKid.map((c, i) => mk(c, i, par(c)))); await load();
     }
     const rows = txs.map(t => ({ kind: t.kind, amount: +t.amount, account_id: acc.id, group_id: null, note: t.note || null, date: t.date,
-      category_id: t.category ? (S.cats.find(c => c.kind === t.kind && norm(c.name) === norm(t.category)) || {}).id || null : null }));
+      category_id: t.category ? (S.cats.find(c => c.kind === t.kind && norm(catPath(c)) === norm(t.category)) || {}).id || null : null }));
     for (let i = 0; i < rows.length; i += 200) { await api.insert('transactions', rows.slice(i, i + 200)); done = Math.min(i + 200, rows.length); }
     await api.update('accounts', acc.id, { balance: before });
     await reload(); toast(`Імпортовано ${rows.length} операцій`);
@@ -520,7 +534,7 @@ const A = {
   statsKind: d => { S.statsKind = d.k; render(); }, grpFilter: d => { S.groupFilter = d.g; render(); },
   catTx: d => catTxSheet(d.id), accSeg: d => { S.accSeg = d.k; render(); },
   txKind: d => { T.kind = d.k; T.cat = ''; drawTx(); },
-  txCat: d => { T.cat = T.cat === d.id ? '' : d.id; drawTx(); }, txGrp: d => { T.grp = T.grp === d.id ? '' : d.id; drawTx(); },
+  txCat: d => { const c = catById(d.id); T.cat = T.cat === d.id ? (c && c.parent_id ? c.parent_id : '') : d.id; drawTx(); }, txGrp: d => { T.grp = T.grp === d.id ? '' : d.id; drawTx(); },
   key: d => pressKey(d.k), txSave: saveTx,
   txDel: async () => { if (!confirm('Видалити операцію?')) return; try { await api.remove('transactions', T.id); closeSheet(); T = null; await reload(); } catch (e) { toast('Помилка: ' + e.message); } },
   menu, menuCats, menuGroups, cycleMode: () => { const o = ['auto', 'dark', 'light'], cur = lsGet(MODE_KEY) || 'auto'; lsSet(MODE_KEY, o[(o.indexOf(cur) + 1) % 3]); applyMode(); menu(); }, addCat: () => editCat(), editCat: d => editCat(d.id), addGroup: () => editGroup(), editGroup: d => editGroup(d.id),

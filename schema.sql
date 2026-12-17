@@ -19,6 +19,7 @@ create table if not exists categories (
   emoji text not null default '•',
   color text not null default '#8b7bff',
   monthly_limit numeric,
+  parent_id uuid references categories(id) on delete set null,
   sort int not null default 0,
   created_at timestamptz not null default now()
 );
