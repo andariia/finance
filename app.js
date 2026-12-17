@@ -148,16 +148,16 @@ function breakdown(ym, kind, group) {
 }
 
 /* ───────── charts ───────── */
-function donut(items, { size = 200, r = 74, w = 26, center = [] } = {}) {
+function donut(items, { size = 200, r = 74, w = 26, center = [], tap = false } = {}) {
   const total = items.reduce((s, i) => s + i.value, 0), mid = size / 2;
   const under = `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" style="stroke:var(--ring,transparent)" stroke-width="${w + 7}"/><circle cx="${mid}" cy="${mid}" r="${r - w / 2}" style="fill:var(--hole,transparent)"/>`;
   const ys = [-32, 0, 32], fs = [12, 23, 12], cl = ['#8c8e9c', '#f3f3f7', '#8c8e9c'];
-  const txt = center.map((t, i) => `<text x="${mid}" y="${mid + ys[i]}" text-anchor="middle" dominant-baseline="central" fill="${cl[i]}" font-size="${fs[i]}" font-weight="${i === 1 ? 600 : 500}">${esc(t)}</text>`).join('');
+  const txt = center.map((t, i) => `<text x="${mid}" y="${mid + ys[i]}" text-anchor="middle" dominant-baseline="central" fill="${cl[i]}" font-size="${fs[i]}" font-weight="${i === 1 ? 600 : 500}" pointer-events="none">${esc(t)}</text>`).join('');
   if (!total) return `<svg viewBox="0 0 ${size} ${size}">${under}<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="#1f2029" stroke-width="${w}"/>${txt}</svg>`;
   const C = 2 * Math.PI * r; let off = 0;
   const segs = items.map(i => {
     const len = i.value / total * C, gap = items.length > 1 ? Math.min(3, len * .5) : 0;
-    const s = `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="${i.color}" stroke-width="${w}" stroke-dasharray="${Math.max(len - gap, .1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 ${mid} ${mid})"/>`;
+    const s = `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="${i.color}" stroke-width="${w}" stroke-dasharray="${Math.max(len - gap, .1)} ${C}" stroke-dashoffset="${-off}" transform="rotate(-90 ${mid} ${mid})"${tap ? ` class="seg-tap" data-a="catTx" data-id="${i.id}"` : ''}/>`;
     off += len; return s;
   }).join('');
   return `<svg viewBox="0 0 ${size} ${size}">${under}${segs}${txt}</svg>`;
@@ -228,7 +228,7 @@ function viewStats() {
     <div class="seg2"><button class="${kind === 'income' ? 'on' : ''}" data-a="statsKind" data-k="income"><small>ДОХІД</small><b class="green">${fmt(inc)} ₴</b></button>
       <button class="${kind === 'expense' ? 'on' : ''}" data-a="statsKind" data-k="expense"><small>ВИТРАТИ</small><b class="red">${fmt(exp)} ₴</b></button></div>
     ${kind === 'expense' && S.groups.length ? `<div class="fchips"><button class="${!grp ? 'on' : ''}" data-a="grpFilter" data-g="">Усі</button>${S.groups.map(g => `<button class="${grp === g.id ? 'on' : ''}" data-a="grpFilter" data-g="${g.id}">${esc(g.name)}</button>`).join('')}</div>` : ''}
-    <div class="bigdonut static">${donut(items, { size: 220, r: 82, w: 30, center: [MONTHS[m], fmt(total) + ' ₴', kind === 'expense' ? 'витрати' : 'доходи'] })}</div></div>
+    <div class="bigdonut static">${donut(items, { size: 220, r: 82, w: 30, center: [MONTHS[m], fmt(total) + ' ₴', kind === 'expense' ? 'витрати' : 'доходи'], tap: true })}</div></div>
   <div class="panel">${items.length ? items.map(i => {
     const lim = kind === 'expense' && !grp && i.c?.monthly_limit > 0 ? i.c.monthly_limit : 0, p = lim ? i.value / lim : 0;
     const sub = (id, ico, label, n, v, emoji) => `<button class="srow kid" data-a="catTx" data-id="${id}"><div class="ico" style="background:${ico}">${emoji}</div><div class="grow"><div class="ell">${esc(label)} <sup class="green">${n}</sup></div></div><div class="right"><b>${fmt(v)} ₴</b></div></button>`;
@@ -555,7 +555,17 @@ const A = {
   exportCsv, pickImport, toggleLock,
   logout: async () => { await api.signOut(); location.reload(); },
 };
+let lpTimer = null, lpFired = false, lpXY = null;
+document.addEventListener('touchstart', e => {
+  const row = e.target.closest('[data-a=editTx]'); lpFired = false; if (!row) return;
+  lpXY = [e.touches[0].clientX, e.touches[0].clientY];
+  lpTimer = setTimeout(() => { lpFired = true; if (navigator.vibrate) navigator.vibrate(12); A.editTx(row.dataset); }, 450);
+}, { passive: true });
+document.addEventListener('touchmove', e => { if (lpTimer && lpXY && Math.hypot(e.touches[0].clientX - lpXY[0], e.touches[0].clientY - lpXY[1]) > 10) { clearTimeout(lpTimer); lpTimer = null; } }, { passive: true });
+document.addEventListener('touchend', () => { clearTimeout(lpTimer); lpTimer = null; }, { passive: true });
+document.addEventListener('contextmenu', e => { if (e.target.closest('[data-a]')) e.preventDefault(); });
 document.addEventListener('click', e => {
+  if (lpFired) { lpFired = false; e.preventDefault(); return; }
   const el = e.target.closest('[data-a]'); if (!el || !A[el.dataset.a]) return;
   e.preventDefault(); A[el.dataset.a](el.dataset);
 });
