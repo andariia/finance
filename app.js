@@ -151,8 +151,8 @@ function breakdown(ym, kind, group) {
 function donut(items, { size = 200, r = 74, w = 26, center = [] } = {}) {
   const total = items.reduce((s, i) => s + i.value, 0), mid = size / 2;
   const under = `<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" style="stroke:var(--ring,transparent)" stroke-width="${w + 7}"/><circle cx="${mid}" cy="${mid}" r="${r - w / 2}" style="fill:var(--hole,transparent)"/>`;
-  const ys = [-16, 9, 29], fs = [12, 23, 12], cl = ['#8c8e9c', '#f3f3f7', '#8c8e9c'];
-  const txt = center.map((t, i) => `<text x="${mid}" y="${mid + ys[i]}" text-anchor="middle" fill="${cl[i]}" font-size="${fs[i]}" font-weight="${i === 1 ? 700 : 500}">${esc(t)}</text>`).join('');
+  const ys = [-19, 9, 31], fs = [12, 23, 12], cl = ['#8c8e9c', '#f3f3f7', '#8c8e9c'];
+  const txt = center.map((t, i) => `<text x="${mid}" y="${mid + ys[i]}" text-anchor="middle" fill="${cl[i]}" font-size="${fs[i]}" font-weight="${i === 1 ? 600 : 500}">${esc(t)}</text>`).join('');
   if (!total) return `<svg viewBox="0 0 ${size} ${size}">${under}<circle cx="${mid}" cy="${mid}" r="${r}" fill="none" stroke="#1f2029" stroke-width="${w}"/>${txt}</svg>`;
   const C = 2 * Math.PI * r; let off = 0;
   const segs = items.map(i => {
@@ -196,7 +196,7 @@ function viewOps() {
   const sorted = [...list].sort((a, b) => b.date.localeCompare(a.date) || (b.created_at || '').localeCompare(a.created_at || ''));
   const days = []; sorted.forEach(t => { const g = days[days.length - 1]; g && g.d === t.date ? g.l.push(t) : days.push({ d: t.date, l: [t] }); });
   return `<div class="top"><div class="topbar"><button class="link" data-a="menu">Меню</button>${monthSwitch()}<span class="sp"></span></div>
-    <button class="bigdonut" data-a="stats" data-k="expense" aria-label="Розбивка за категоріями">${donut(items, { size: 220, r: 82, w: 30, center: [MONTHS[m], '−' + fmt(exp) + ' ₴', 'витрати'] })}</button>
+    <button class="bigdonut" data-a="stats" data-k="expense" aria-label="Розбивка за категоріями">${donut(items, { size: 220, r: 82, w: 30, center: [MONTHS[m], fmt(exp) + ' ₴', 'витрати'] })}</button>
     ${S.accounts[0] ? `<button class="balpill" data-a="tab" data-t="acc"><span>Баланс</span><b class="${S.accounts[0].balance < 0 ? 'red' : ''}">${money(S.accounts[0].balance)}</b>${S.accounts[0].credit_limit > 0 ? `<span class="muted">· доступно ${fmt(S.accounts[0].balance + S.accounts[0].credit_limit)} ₴</span>` : ''}</button>` : ''}
     ${S.groups.length ? `<div class="gchips">${gtot.map(({ g, v }) => `<button data-a="stats" data-k="expense" data-g="${g.id}"><small>${esc(g.name)}</small><b>${fmt(v)} ₴</b></button>`).join('')}${none ? `<button data-a="stats" data-k="expense"><small>Без групи</small><b>${fmt(none)} ₴</b></button>` : ''}</div>` : ''}</div>
   <div class="panel"><div class="phead"><b class="${net < 0 ? 'red' : net > 0 ? 'green' : ''}">${net > 0 ? '+' : net < 0 ? '−' : ''}${fmt(Math.abs(net))} ₴</b><span>${MON_G[m]}</span></div>
@@ -421,7 +421,8 @@ function openTx(tx, kind = 'expense') {
 }
 function drawTx() {
   const val = calc(T.expr.replace(/[+\-×÷*/−]+$/, '')), isExpr = /[+\-×÷*/−]/.test(T.expr.replace(/^-/, ''));
-  const cats = tops(T.kind), root = rootOf(catById(T.cat)), kids = root ? kidsOf(root.id) : [];
+  const root = rootOf(catById(T.cat)), kids = root ? kidsOf(root.id) : [];
+  const cats = root ? [root, ...tops(T.kind).filter(c => c.id !== root.id)] : tops(T.kind);
   const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', ',', '0', '⌫', '+'];
   const sel = (id, arr, cur) => `<select id="${id}">${arr.map(a => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>`;
   setSheet(`<div class="seg">${[['expense', 'Витрата'], ['income', 'Дохід']].map(([k, l]) => `<button class="${T.kind === k ? 'on' : ''}" data-a="txKind" data-k="${k}">${l}</button>`).join('')}</div>
@@ -434,6 +435,7 @@ function drawTx() {
     <label class="fld" style="margin-bottom:0"><span>Опис</span><input type="text" id="tNote" value="${esc(T.note)}" placeholder="необовʼязково" autocomplete="off"></label>
     <div class="keys">${keys.map(k => `<button class="${/[÷×−+]/.test(k) ? 'op' : ''}" data-a="key" data-k="${k}">${k}</button>`).join('')}</div>
     <div class="btns">${T.id ? '<button class="btn danger" data-a="txDel">Видалити</button>' : ''}<button class="btn primary big ${T.kind}" data-a="txSave">${T.id ? 'Зберегти' : T.kind === 'expense' ? 'Витрата' : 'Дохід'}</button></div>`);
+  const strip = $('.cats'); if (strip) strip.scrollLeft = 0;
   if ($('#tAcc')) $('#tAcc').onchange = e => T.acc = e.target.value;
   $('#tDate').onchange = e => T.date = e.target.value;
   $('#tNote').oninput = e => T.note = e.target.value;
