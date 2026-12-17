@@ -95,9 +95,30 @@ async function load() {
 async function reload() { await load(); render(); }
 
 async function seed() {
-  const ex = [['🛒', 'Продукти', '#c8f53b'], ['🚌', 'Транспорт', '#5b8cff'], ['☕', 'Кафе', '#ffa24a'], ['🏠', 'Дім', '#8f6bff'],
-    ['💊', 'Здоровʼя', '#ff7a7a'], ['🎬', 'Розваги', '#ff7ac6'], ['👕', 'Одяг', '#c26bff'], ['🎁', 'Подарунки', '#ffd84a'], ['🔁', 'Підписки', '#4fe3d1'], ['✨', 'Інше', '#9aa0b4']]
-    .map(([emoji, name, color], sort) => ({ emoji, name, color, kind: 'expense', sort }));
+  const ex = [
+    ['🏠', 'Rent', '#c8f53b', 20000],
+    ['🛒', 'Food / Groceries', '#8f6bff', 15000],
+    ['🍔', 'Outdoor food', '#ffa24a'],
+    ['🥗', 'Work food', '#4fe3d1', 3000],
+    ['🎁', 'Presents', '#ff7ac6'],
+    ['🤝', 'Charity', '#ffd84a'],
+    ['🐾', 'Pet', '#c26bff'],
+    ['👕', 'Clothing', '#5b8cff'],
+    ['💊', 'Health / Insurance', '#ff7a7a'],
+    ['📚', 'Education / Book', '#a6e22e'],
+    ['🔧', 'Home / Repair', '#9aa0b4'],
+    ['🛋️', 'Apartment', '#b38cff'],
+    ['🧾', 'Bill', '#e4ff6a', 3500],
+    ['🌐', 'Internet', '#5fd0ff'],
+    ['📱', 'Cell phone', '#7a8cff'],
+    ['🔁', 'Subscription', '#4fe3d1'],
+    ['🎬', 'Entertainment', '#ff9ad5'],
+    ['🏋️', 'Gym', '#d4ff3a'],
+    ['✈️', 'Travel', '#6bb8ff'],
+    ['💅', 'Personal care', '#f3a6ff'],
+    ['📈', 'Invest', '#7dffa8'],
+    ['🏷️', 'Sale', '#ffc46b']]
+    .map(([emoji, name, color, monthly_limit], sort) => ({ emoji, name, color, monthly_limit: monthly_limit || null, kind: 'expense', sort }));
   const inc = [['💼', 'Зарплатня', '#c8f53b'], ['💙', 'Денис', '#8f6bff'], ['👨‍👩‍👧', 'Батьки', '#4fe3d1'], ['✨', 'Інше', '#ffa24a']]
     .map(([emoji, name, color], i) => ({ emoji, name, color, kind: 'income', sort: 100 + i }));
   await api.insert('categories', [...ex, ...inc]);
@@ -362,6 +383,7 @@ function menu() {
     <button class="item" data-a="cycleMode"><div class="grow">Вигляд</div><span class="muted">${MODE_LABEL[lsGet(MODE_KEY) || 'auto']}</span></button>
     <button class="item" data-a="exportJson"><div class="grow">Резервна копія (JSON)</div><span class="muted">⬇︎</span></button>
     <button class="item" data-a="exportCsv"><div class="grow">Операції (CSV для Excel)</div><span class="muted">⬇︎</span></button>
+    <button class="item" data-a="pickImport"><div class="grow">Імпорт з файлу (JSON)</div><span class="muted">⬆︎</span></button>
     <button class="item" data-a="logout"><div class="grow red">Вийти</div></button></div>`);
 }
 function menuCats() {
@@ -450,6 +472,43 @@ function exportCsv() {
   download(`money-${todayStr()}.csv`, '﻿' + rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
 }
 
+/* ───────── import ───────── */
+function pickImport() {
+  const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/json,.json'; i.style.display = 'none';
+  i.onchange = () => { const f = i.files[0]; i.remove(); if (f) doImport(f); };
+  document.body.appendChild(i); i.click();
+}
+/* Файл: { categories: [{name, kind, emoji, color, monthly_limit}], transactions: [{date, kind, category|null, amount, note}] }.
+   Нові категорії створюються, існуючі (за назвою і типом) беруться як є. Баланс рахунку після імпорту повертається до попереднього. */
+async function doImport(file) {
+  let d; try { d = JSON.parse(await file.text()); } catch { return toast('Не вдалося прочитати файл'); }
+  const txs = Array.isArray(d.transactions) ? d.transactions : [];
+  if (!txs.length) return toast('У файлі немає операцій');
+  const acc = S.accounts[0]; if (!acc) return toast('Немає рахунку');
+  const sum = k => r2(txs.filter(t => t.kind === k).reduce((s, t) => s + (+t.amount || 0), 0));
+  const dates = txs.map(t => t.date).sort();
+  if (!confirm(`Імпортувати ${txs.length} операцій (${dates[0]} — ${dates[dates.length - 1]})?\nДоходи: ${fmt(sum('income'))} ₴\nВитрати: ${fmt(sum('expense'))} ₴\nБаланс рахунку не зміниться.`)) return;
+  if (S.tx.some(t => (t.note || '').startsWith('Імпорт')) && !confirm('Імпортовані операції вже є. Додати ще раз?')) return;
+  const before = acc.balance, norm = x => String(x).trim().toLowerCase();
+  let done = 0;
+  try {
+    closeSheet(); toast('Імпорт…');
+    const need = (d.categories || []).filter(c => !S.cats.some(x => x.kind === c.kind && norm(x.name) === norm(c.name)));
+    if (need.length) {
+      await api.insert('categories', need.map((c, i) => ({ name: c.name, kind: c.kind, emoji: c.emoji || '•', color: c.color || '#9aa0b4', monthly_limit: c.monthly_limit ?? null, sort: 200 + S.cats.length + i })));
+      await load();
+    }
+    const rows = txs.map(t => ({ kind: t.kind, amount: +t.amount, account_id: acc.id, group_id: null, note: t.note || null, date: t.date,
+      category_id: t.category ? (S.cats.find(c => c.kind === t.kind && norm(c.name) === norm(t.category)) || {}).id || null : null }));
+    for (let i = 0; i < rows.length; i += 200) { await api.insert('transactions', rows.slice(i, i + 200)); done = Math.min(i + 200, rows.length); }
+    await api.update('accounts', acc.id, { balance: before });
+    await reload(); toast(`Імпортовано ${rows.length} операцій`);
+  } catch (e) {
+    try { await api.update('accounts', acc.id, { balance: before }); } catch { /* ignore */ }
+    await reload().catch(() => {}); toast(`Помилка імпорту (додано ${done} з ${txs.length}): ${e.message}`);
+  }
+}
+
 /* ───────── actions ───────── */
 const A = {
   tab: d => { S.tab = d.t; S.screen = null; render(); window.scrollTo(0, 0); },
@@ -476,7 +535,7 @@ const A = {
     } catch (e) { toast('Помилка: ' + e.message); }
   },
   exportJson: () => download(`money-backup-${todayStr()}.json`, JSON.stringify({ accounts: S.accounts, categories: S.cats, groups: S.groups, transactions: S.tx, scheduled: S.sched, savings: S.sav }, null, 1), 'application/json'),
-  exportCsv,
+  exportCsv, pickImport,
   logout: async () => { await api.signOut(); location.reload(); },
 };
 document.addEventListener('click', e => {
