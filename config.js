@@ -1,6 +1,5 @@
-// Встав сюди дані зі свого проєкту Supabase (Project Settings -> API).
-// anon public key публічний за задумом: дані захищені логіном і правилами в базі.
+// Публічні дані проєкту Supabase. Їх можна показувати: доступ до даних захищено логіном і RLS.
 window.CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_URL: 'https://zsdticwstbkkbcbivhwh.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_dQZIbi3CifPIX4c0SdB7Tw_MIdb-MmR',
 };
