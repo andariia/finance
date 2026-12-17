@@ -386,7 +386,7 @@ function menu() {
     <button class="item" data-a="menuCats"><div class="grow">Категорії</div><span class="muted">›</span></button>
     <button class="item" data-a="menuGroups"><div class="grow">Групи витрат</div><span class="muted">›</span></button>
     <button class="item" data-a="cycleMode"><div class="grow">Вигляд</div><span class="muted">${MODE_LABEL[lsGet(MODE_KEY) || 'auto']}</span></button>
-    <button class="item" data-a="toggleLock"><div class="grow">Face ID при відкритті</div><span class="muted">${lockOn() ? 'увімкнено' : 'вимкнено'}</span></button>
+    <button class="item" data-a="toggleLock"><div class="grow">Код при відкритті</div><span class="muted">${lockOn() ? 'увімкнено' : 'вимкнено'}</span></button>
     <button class="item" data-a="exportJson"><div class="grow">Резервна копія (JSON)</div><span class="muted">⬇︎</span></button>
     <button class="item" data-a="exportCsv"><div class="grow">Операції (CSV для Excel)</div><span class="muted">⬇︎</span></button>
     <button class="item" data-a="pickImport"><div class="grow">Імпорт з файлу (JSON)</div><span class="muted">⬆︎</span></button>
@@ -561,42 +561,66 @@ document.addEventListener('click', e => {
 });
 
 
-/* ───────── блокування: Face ID / код телефона (WebAuthn, ключ лишається на пристрої) ───────── */
-const LOCK_KEY = 'money:lock';
-const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
-const rnd = n => crypto.getRandomValues(new Uint8Array(n));
-const lockOn = () => !!lsGet(LOCK_KEY);
+/* ───────── блокування кодом з 4 цифр (зберігається лише хеш, на цьому пристрої) ───────── */
+const PIN_KEY = 'money:pin', PIN_FAILS = 'money:pinFails';
+try { localStorage.removeItem('money:lock'); } catch { /* старий Face ID-замок більше не використовується */ }
+const lockOn = () => !!lsGet(PIN_KEY);
 let locked = false, started = false, hiddenAt = 0;
-async function enableLock() {
-  if (!window.PublicKeyCredential || !navigator.credentials) return toast('Цей браузер не підтримує Face ID для сайтів');
-  try {
-    const c = await navigator.credentials.create({ publicKey: {
-      challenge: rnd(32), rp: { name: 'Гроші' }, user: { id: rnd(16), name: 'Гроші', displayName: 'Гроші' },
-      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
-      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } });
-    lsSet(LOCK_KEY, b64u(c.rawId)); toast('Face ID увімкнено'); menu();
-  } catch (e) { if (e.name !== 'NotAllowedError') toast('Не вдалося увімкнути: ' + (e.message || e.name)); }
+async function pinHash(pin, salt) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + pin));
+  return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
-function toggleLock() {
-  if (!lockOn()) return enableLock();
-  if (!confirm('Вимкнути Face ID при відкритті?')) return;
-  try { localStorage.removeItem(LOCK_KEY); } catch { /* ignore */ }
-  menu();
+async function pinCheck(pin) { const [salt, h] = lsGet(PIN_KEY).split('.'); return (await pinHash(pin, salt)) === h; }
+async function pinSave(pin) { const salt = [...crypto.getRandomValues(new Uint8Array(8))].map(x => x.toString(16).padStart(2, '0')).join(''); lsSet(PIN_KEY, salt + '.' + await pinHash(pin, salt)); }
+
+/* Клавіатура для коду. onFull(pin) повертає true (прийнято) або текст помилки. */
+function pinPad(root, { title, sub, foot }, onFull) {
+  let v = '';
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '⌫'];
+  root.innerHTML = `<div class="pin"><div class="pin-t">${esc(title)}</div><div class="pin-s" id="ps">${esc(sub || '')}</div>
+    <div class="pin-dots" id="pd">${'<i></i>'.repeat(4)}</div>
+    <div class="pin-keys">${keys.map(k => k ? `<button data-k="${k}" aria-label="${k === '⌫' ? 'Стерти' : k}">${k === '⌫' ? '<svg viewBox="0 0 24 24" width="26" height="26"><path d="M9 6h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5-6 5-6z M12 10l4 4m0-4-4 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>' : k}</button>` : '<span></span>').join('')}</div>
+    ${foot ? `<button class="pin-foot" id="pf">${esc(foot.text)}</button>` : ''}</div>`;
+  const dots = () => root.querySelectorAll('#pd i').forEach((d, i) => d.classList.toggle('on', i < v.length));
+  const press = async k => {
+    if (k === '⌫') v = v.slice(0, -1); else if (v.length < 4) v += k;
+    dots();
+    if (v.length === 4) {
+      const r = await onFull(v);
+      if (r !== true) { const pd = root.querySelector('#pd'); pd.classList.add('bad'); if (typeof r === 'string') root.querySelector('#ps').textContent = r; setTimeout(() => { pd.classList.remove('bad'); v = ''; dots(); }, 450); }
+    }
+  };
+  root.querySelectorAll('.pin-keys button').forEach(b => b.onclick = () => press(b.dataset.k));
+  if (foot) root.querySelector('#pf').onclick = foot.on;
 }
-const verify = () => navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64u(lsGet(LOCK_KEY)) }], userVerification: 'required', timeout: 60000 } });
 function showLock(then) {
   locked = true; closeSheet();
-  $('#app').innerHTML = `<div class="login lock"><div class="logo">🔒</div><h1>Гроші</h1>
-    <button class="btn primary" id="unl">Розблокувати</button><div class="err" id="er"></div>
-    <button class="link" id="lout" style="margin-top:18px">Вийти й увійти паролем</button></div>`;
-  const go = async quiet => {
-    try { await verify(); locked = false; then(); }
-    catch (e) { if (!quiet && e.name !== 'NotAllowedError') $('#er').textContent = 'Не вдалося: ' + (e.message || e.name); }
-  };
-  $('#unl').onclick = () => go(false);
-  $('#lout').onclick = async () => { try { localStorage.removeItem(LOCK_KEY); } catch { /* ignore */ } await api.signOut(); location.reload(); };
-  go(true);
+  const fails = () => +lsGet(PIN_FAILS) || 0;
+  pinPad($('#app'), { title: 'Гроші', sub: 'Введи код', foot: { text: 'Забула код? Вийти й увійти паролем', on: forgotPin } }, async pin => {
+    if (await pinCheck(pin)) { lsSet(PIN_FAILS, '0'); locked = false; then(); return true; }
+    const n = fails() + 1; lsSet(PIN_FAILS, String(n));
+    if (n >= 10) { await forgotPin(true); return true; }
+    return n >= 5 ? `Неправильний код. Ще спроб: ${10 - n}` : 'Неправильний код';
+  });
+}
+async function forgotPin(force) {
+  if (force !== true && !confirm('Вийти з акаунта? Код буде скинуто, далі вхід за email і паролем.')) return;
+  try { localStorage.removeItem(PIN_KEY); localStorage.removeItem(PIN_FAILS); } catch { /* ignore */ }
+  await api.signOut(); location.reload();
+}
+function pinSheet(title, sub, onFull) { openSheet('<div id="pinbox"></div>'); pinPad($('#pinbox'), { title, sub }, onFull); }
+function toggleLock() {
+  if (lockOn()) return pinSheet('Вимкнути код', 'Введи поточний код', async pin => {
+    if (!(await pinCheck(pin))) return 'Неправильний код';
+    try { localStorage.removeItem(PIN_KEY); } catch { /* ignore */ } closeSheet(); toast('Код вимкнено'); return true;
+  });
+  pinSheet('Новий код', 'Придумай 4 цифри', first => {
+    pinSheet('Новий код', 'Повтори ще раз', async again => {
+      if (again !== first) return 'Коди не збігаються, спробуй ще';
+      await pinSave(first); lsSet(PIN_FAILS, '0'); closeSheet(); toast('Код увімкнено'); return true;
+    });
+    return true;
+  });
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
