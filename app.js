@@ -500,11 +500,16 @@ async function doImport(file) {
   const sum = k => r2(txs.filter(t => t.kind === k).reduce((s, t) => s + (+t.amount || 0), 0));
   const dates = txs.map(t => t.date).sort();
   if (!confirm(`Імпортувати ${txs.length} операцій (${dates[0]} — ${dates[dates.length - 1]})?\nДоходи: ${fmt(sum('income'))} ₴\nВитрати: ${fmt(sum('expense'))} ₴\nБаланс рахунку не зміниться.`)) return;
-  if (S.tx.some(t => (t.note || '').startsWith('Імпорт')) && !confirm('Імпортовані операції вже є. Додати ще раз?')) return;
+  const R = d.replace && d.replace.from ? d.replace : null;
+  const old = R ? S.tx.filter(t => t.date >= R.from && t.date <= R.to && (t.note || '').startsWith(R.notePrefix || 'Імпорт')) : [];
+  if (R && old.length && !confirm(`Буде замінено ${old.length} імпортованих записів за ${R.from.slice(0, 7)}. Операції, які ти вносила сама, лишаться.`)) return;
+  if (!R && S.tx.some(t => (t.note || '').startsWith('Імпорт')) && !confirm('Імпортовані операції вже є. Додати ще раз?')) return;
   const before = acc.balance, norm = x => String(x).trim().toLowerCase();
   let done = 0;
   try {
     closeSheet(); toast('Імпорт…');
+    const grpByCat = {}; old.forEach(t => { const r = rootOf(catById(t.category_id)); if (t.group_id && r) grpByCat[r.id] = t.group_id; });
+    for (const t of old) await api.remove('transactions', t.id);
     const have = () => new Set(S.cats.map(c => c.kind + '|' + norm(catPath(c))));
     const key = (k, n, par) => k + '|' + norm(par ? par + '/' + n : n);
     const want = d.categories || [];
@@ -516,8 +521,9 @@ async function doImport(file) {
       const par = c => (tops(c.kind).find(p => norm(p.name) === norm(c.parent)) || {}).id;
       await api.insert('categories', needKid.map((c, i) => mk(c, i, par(c)))); await load();
     }
-    const rows = txs.map(t => ({ kind: t.kind, amount: +t.amount, account_id: acc.id, group_id: null, note: t.note || null, date: t.date,
+    const rows = txs.map(t => ({ kind: t.kind, amount: +t.amount, account_id: acc.id, group_id: t.group ? (S.groups.find(g => g.name === t.group) || {}).id || null : null, note: t.note || null, date: t.date,
       category_id: t.category ? (S.cats.find(c => c.kind === t.kind && norm(catPath(c)) === norm(t.category)) || {}).id || null : null }));
+    rows.forEach(r => { const c = rootOf(catById(r.category_id)); if (!r.group_id && r.kind === 'expense' && c && grpByCat[c.id]) r.group_id = grpByCat[c.id]; });
     for (let i = 0; i < rows.length; i += 200) { await api.insert('transactions', rows.slice(i, i + 200)); done = Math.min(i + 200, rows.length); }
     await api.update('accounts', acc.id, { balance: before });
     await reload(); toast(`Імпортовано ${rows.length} операцій`);
