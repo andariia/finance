@@ -409,7 +409,8 @@ function catTxSheet(id) {
   const c = catById(id === '_' ? null : id);
   const match = t => id === '_' ? !t.category_id : t.category_id === id || (catById(t.category_id) || {}).parent_id === id;
   const list = monthTx(S.month).filter(t => t.kind === kind && match(t) && (!grp || t.group_id === grp)).sort((a, b) => b.date.localeCompare(a.date));
-  openSheet(`<h3>${c ? c.emoji + ' ' + esc(catLabel(c)) : 'Без категорії'} · ${MON_S[+S.month.slice(5) - 1].toLowerCase()}</h3>${list.map(t => `<div class="muted" style="font-size:12px;margin-top:8px">${dayLabel(t.date)}</div>${txRow(t)}`).join('')}`);
+  const sum = r2(list.reduce((x, t) => x + t.amount, 0)), n = list.length, word = n % 10 === 1 && n % 100 !== 11 ? 'операція' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'операції' : 'операцій';
+  openSheet(`<h3 style="margin-bottom:2px">${c ? c.emoji + ' ' + esc(catLabel(c)) : 'Без категорії'}</h3><div class="muted" style="font-size:14px;margin-bottom:6px">${monthTitle(S.month)} · ${fmt(sum)} ₴ · ${n} ${word}</div>${list.map(t => `<div class="muted" style="font-size:12px;margin-top:8px">${dayLabel(t.date)}</div>${txRow(t)}`).join('')}`);
 }
 
 /* ───────── add / edit transaction with calculator ───────── */

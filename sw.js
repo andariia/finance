@@ -1,5 +1,5 @@
 // Кеш оболонки застосунку: відкривається миттєво, оновлюється у фоні.
-const CACHE = 'money-v12';
+const CACHE = 'money-v13';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'fonts/onest-cyrillic-400-normal.woff2', 'fonts/onest-cyrillic-500-normal.woff2', 'fonts/onest-cyrillic-600-normal.woff2', 'fonts/onest-cyrillic-700-normal.woff2', 'fonts/onest-cyrillic-800-normal.woff2', 'fonts/onest-latin-400-normal.woff2', 'fonts/onest-latin-500-normal.woff2', 'fonts/onest-latin-600-normal.woff2', 'fonts/onest-latin-700-normal.woff2', 'fonts/onest-latin-800-normal.woff2', 'fonts/onest-latin-ext-400-normal.woff2', 'fonts/onest-latin-ext-500-normal.woff2', 'fonts/onest-latin-ext-600-normal.woff2', 'fonts/onest-latin-ext-700-normal.woff2'];
