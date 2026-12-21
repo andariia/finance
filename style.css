@@ -433,3 +433,7 @@ html,body{overscroll-behavior-y:none}
 /* довгий вираз у калькуляторі не ламає рядок */
 .amt .expr{overflow-wrap:anywhere;padding:0 8px}
 .plan-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}.plan-head h1{margin:0}
+
+.negwrap{display:flex;gap:8px}.negwrap input{flex:1;min-width:0}
+.negbtn{flex:0 0 52px;border-radius:14px;font-size:22px;font-weight:600;background:var(--card2);color:var(--text)}
+html[data-theme=lime][data-mode=light] .negbtn{background:#0f1012;color:var(--accent)}

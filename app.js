@@ -311,11 +311,17 @@ function fieldHtml(f, v) {
   else if (f.type === 'color') ctl = `<input type="color" name="${f.k}" value="${esc(v ?? '#9a8cff')}">`;
   else ctl = `<input type="text" name="${f.k}" value="${esc(v ?? '')}" ${f.type === 'number' ? 'inputmode="decimal" autocomplete="off"' : ''} ${f.list ? `list="dl_${f.k}"` : ''} placeholder="${esc(f.ph || '')}">` +
     (f.list ? `<datalist id="dl_${f.k}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : '');
+  /* цифрова клавіатура iOS не має мінуса — даємо кнопку ± */
+  if (f.neg) ctl = `<div class="negwrap">${ctl}<button type="button" class="negbtn" data-neg="${f.k}" aria-label="Змінити знак">±</button></div>`;
   return `<label class="fld"><span>${f.label}</span>${ctl}${f.hint ? `<small>${f.hint}</small>` : ''}</label>`;
 }
 function formSheet({ title, fields, values = {}, onSave, onDelete, after }) {
   openSheet(`<h3>${title}</h3><form id="f" autocomplete="off">${fields.map(f => fieldHtml(f, values[f.k])).join('')}
     <div class="btns">${onDelete ? '<button type="button" class="btn danger" id="del">Видалити</button>' : ''}<button class="btn primary">Зберегти</button></div></form>`);
+  document.querySelectorAll('#f .negbtn').forEach(b => b.onclick = e => {
+    e.preventDefault(); const i = $(`#f [name="${b.dataset.neg}"]`), v = i.value.trim();
+    i.value = v.startsWith('-') || v.startsWith('−') ? v.slice(1) : '-' + v;
+  });
   $('#f').onsubmit = async e => {
     e.preventDefault();
     const fd = new FormData(e.target), out = {};
@@ -342,7 +348,7 @@ const grpOpts = () => [{ v: '', l: 'Без групи' }, ...S.groups.map(g => (
 const editAccount = id => { const a = id && accById(id); formSheet({
   title: a ? 'Рахунок' : 'Новий рахунок', values: a || { kind: 'debit', balance: 0, credit_limit: 0 },
   fields: [{ k: 'name', label: 'Назва', req: 1 },
-    { k: 'balance', label: 'Баланс, ₴', type: 'number', req: 1, hint: 'Поточний залишок. Можна рахувати виразом. Якщо ти в мінусі за кредитним лімітом, баланс буде відʼємний.' },
+    { k: 'balance', label: 'Баланс, ₴', type: 'number', neg: 1, req: 1, hint: 'Поточний залишок. Можна рахувати виразом. Якщо ти в мінусі за кредитним лімітом, баланс буде відʼємний.' },
     { k: 'credit_limit', label: 'Кредитний ліміт, ₴', type: 'number', hint: 'Необовʼязково. Доступно = баланс + ліміт.' }],
   onSave: v => { v.credit_limit = v.credit_limit || 0; return a ? api.update('accounts', a.id, v) : api.insert('accounts', [{ ...v, sort: S.accounts.length }]); },
   onDelete: a ? () => api.remove('accounts', a.id) : null }); };
