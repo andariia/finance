@@ -183,7 +183,7 @@ const ICON = {
   minus: '<circle cx="12" cy="12" r="9.5"/><path d="M7.5 12h9"/>',
   cal: '<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
 };
-const TABS = [['ops', 'Операції', ICON.list], ['acc', 'Баланс', ICON.acc], ['income', 'Дохід', ICON.plus], ['expense', 'Витрати', ICON.minus], ['plan', 'Платежі', ICON.cal]];
+const TABS = [['ops', 'Операції', ICON.list], ['acc', 'Баланс', ICON.acc], ['income', 'Дохід', ICON.plus], ['expense', 'Витрати', ICON.minus]];
 
 const monthSwitch = () => `<div class="monsw"><button data-a="mon" data-d="-1">‹</button><b>${monthTitle(S.month)}</b><button data-a="mon" data-d="1">›</button></div>`;
 
@@ -273,7 +273,7 @@ function viewPlan() {
   const act = S.sched.filter(p => p.active).map(p => ({ p, due: nextDue(p) })).sort((a, b) => a.due.localeCompare(b.due));
   const off = S.sched.filter(p => !p.active);
   const monthly = r2(act.reduce((s, { p }) => s + p.amount, 0));
-  return `<h1>Платежі</h1><div class="card row"><div class="grow"><div class="muted" style="font-size:13px">Регулярні щомісяця</div><b style="font-size:24px">${money(monthly)}</b></div><button class="btn primary small" data-a="addPlan">+ Додати</button></div>
+  return `<div class="plan-head"><button class="back" data-a="tab" data-t="ops" aria-label="Назад">‹</button><h1>Платежі</h1></div><div class="card row"><div class="grow"><div class="muted" style="font-size:13px">Регулярні щомісяця</div><b style="font-size:24px">${money(monthly)}</b></div><button class="btn primary small" data-a="addPlan">+ Додати</button></div>
   ${act.length ? `<div class="card" style="padding:4px 16px">${act.map(({ p, due }) => planRow(p, due)).join('')}</div>` : '<div class="empty">Запланованих платежів ще немає</div>'}
   ${off.length ? `<div class="sec">Вимкнені</div><div class="card" style="padding:4px 16px">${off.map(p => `<button class="item" data-a="editPlan" data-id="${p.id}"><div class="grow muted">${esc(p.name)}</div><span class="muted">${fmt(p.amount)} ₴</span></button>`).join('')}</div>` : ''}`;
 }
@@ -386,6 +386,7 @@ function menu() {
     <button class="item" data-a="menuCats"><div class="grow">Категорії</div><span class="muted">›</span></button>
     <button class="item" data-a="menuGroups"><div class="grow">Групи витрат</div><span class="muted">›</span></button>
     <button class="item" data-a="cycleMode"><div class="grow">Вигляд</div><span class="muted">${MODE_LABEL[lsGet(MODE_KEY) || 'auto']}</span></button>
+    <button class="item" data-a="openPlan"><div class="grow">Заплановані платежі</div><span class="muted">${S.sched.filter(p => p.active).length || ''}</span></button>
     <button class="item" data-a="toggleLock"><div class="grow">Код при відкритті</div><span class="muted">${lockOn() ? 'увімкнено' : 'вимкнено'}</span></button>
     <button class="item" data-a="exportJson"><div class="grow">Резервна копія (JSON)</div><span class="muted">⬇︎</span></button>
     <button class="item" data-a="exportCsv"><div class="grow">Операції (CSV для Excel)</div><span class="muted">⬇︎</span></button>
@@ -424,11 +425,13 @@ function openTx(tx, kind = 'expense') {
 function drawTx() {
   const val = calc(T.expr.replace(/[+\-×÷*/−]+$/, '')), isExpr = /[+\-×÷*/−]/.test(T.expr.replace(/^-/, ''));
   const root = rootOf(catById(T.cat)), kids = root ? kidsOf(root.id) : [];
-  const cats = root ? [root, ...tops(T.kind).filter(c => c.id !== root.id)] : tops(T.kind);
-  const keys = ['7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '−', ',', '0', '⌫', '+'];
+  const freq = {}; S.tx.forEach(t => { const r = rootOf(catById(t.category_id)); if (r && t.kind === T.kind) freq[r.id] = (freq[r.id] || 0) + 1; });
+  const byUse = tops(T.kind).slice().sort((a, b) => (freq[b.id] || 0) - (freq[a.id] || 0) || (a.sort ?? 0) - (b.sort ?? 0));
+  const cats = root ? [root, ...byUse.filter(c => c.id !== root.id)] : byUse;
+  const keys = ['1', '2', '3', '÷', '4', '5', '6', '×', '7', '8', '9', '−', ',', '0', '⌫', '+'];
   const sel = (id, arr, cur) => `<select id="${id}">${arr.map(a => `<option value="${a.id}" ${a.id === cur ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>`;
   setSheet(`<div class="seg withx">${[['expense', 'Витрата'], ['income', 'Дохід']].map(([k, l]) => `<button class="${T.kind === k ? 'on' : ''}" data-a="txKind" data-k="${k}">${l}</button>`).join('')}</div>
-    <div class="amt"><div class="expr">${isExpr ? esc(T.expr) : ''}</div><div class="val ${T.kind === 'income' ? 'green' : T.kind === 'expense' ? 'red' : ''}">${T.kind === 'expense' ? '−' : T.kind === 'income' ? '+' : ''}${val == null ? '0' : fmt(val)} ₴</div></div>
+    <div class="amt"><div class="expr">${isExpr ? esc(T.expr) : ''}</div><div class="val ${T.kind === 'income' ? 'green' : T.kind === 'expense' ? 'red' : ''}">${T.kind === 'expense' ? '−' : T.kind === 'income' ? '+' : ''}${val == null ? '0' : fmt(Math.abs(val))} ₴</div></div>
     ${T.kind === 'expense' && S.groups.length ? `<div class="fchips tight">${S.groups.map(g => `<button class="${T.grp === g.id ? 'on' : ''}" data-a="txGrp" data-id="${g.id}">${esc(g.name)}</button>`).join('')}</div>` : ''}
     <div class="cats">${cats.map(c => `<button class="cat ${root && root.id === c.id ? 'on' : ''}" data-a="txCat" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join('')}</div>
     ${kids.length ? `<div class="cats sub">${kids.map(c => `<button class="cat ${T.cat === c.id ? 'on' : ''}" data-a="txCat" data-id="${c.id}"><span>${c.emoji}</span>${esc(c.name)}</button>`).join('')}</div>` : ''}
@@ -535,6 +538,7 @@ async function doImport(file) {
 
 /* ───────── actions ───────── */
 const A = {
+  openPlan: () => { closeSheet(); S.tab = 'plan'; S.screen = null; render(); window.scrollTo(0, 0); },
   tab: d => { S.tab = d.t; S.screen = null; render(); window.scrollTo(0, 0); },
   mon: d => { S.month = shiftMonth(S.month, +d.d); render(); },
   close: () => { closeSheet(); T = null; },

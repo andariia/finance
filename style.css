@@ -423,3 +423,13 @@ body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .seg-tap{cursor:pointer;transition:opacity .15s}
 .seg-tap:active{opacity:.7}
+
+/* без смуги прокрутки в шторці */
+.sheet{scrollbar-width:none}.sheet::-webkit-scrollbar{display:none}
+/* панель зі стрічкою тягнеться до самого низу, без «пружини» з іншим кольором */
+html,body{overscroll-behavior-y:none}
+#app.flush{padding-bottom:0}
+.panel{min-height:calc(100vh - 120px)}
+/* довгий вираз у калькуляторі не ламає рядок */
+.amt .expr{overflow-wrap:anywhere;padding:0 8px}
+.plan-head{display:flex;align-items:center;gap:12px;margin-bottom:14px}.plan-head h1{margin:0}
