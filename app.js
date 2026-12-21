@@ -658,6 +658,18 @@ document.addEventListener('visibilitychange', () => {
   if (started && lockOn() && !locked && hiddenAt && Date.now() - hiddenAt > 60000) showLock(render);
 });
 
+
+/* автооновлення: коли застосунок повертається з фону, перевіряємо, чи на сайті нова версія */
+const APP_VERSION = '18';
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const { v } = await r.json();
+    if (v && v !== APP_VERSION && !document.querySelector('#sheet .sheet')) location.reload();
+  } catch { /* без мережі — нічого */ }
+});
+
 /* ───────── boot ───────── */
 function showLogin(msg) {
   $('#app').innerHTML = `<form class="login" id="lf"><div class="logo">💸</div><h1>Гроші</h1>
