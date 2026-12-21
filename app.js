@@ -183,7 +183,7 @@ const ICON = {
   minus: '<circle cx="12" cy="12" r="9.5"/><path d="M7.5 12h9"/>',
   cal: '<rect x="3" y="4" width="18" height="18" rx="3"/><path d="M16 2v4M8 2v4M3 10h18"/>',
 };
-const TABS = [['ops', 'Операції', ICON.list], ['acc', 'Баланс', ICON.acc], ['income', 'Дохід', ICON.plus], ['expense', 'Витрати', ICON.minus]];
+const TABS = [['ops', 'Операції', ICON.list], ['expense', 'Витрати', ICON.minus], ['income', 'Дохід', ICON.plus], ['acc', 'Баланс і збереження', ICON.acc]];
 
 const monthSwitch = () => `<div class="monsw"><button data-a="mon" data-d="-1">‹</button><b>${monthTitle(S.month)}</b><button data-a="mon" data-d="1">›</button></div>`;
 
